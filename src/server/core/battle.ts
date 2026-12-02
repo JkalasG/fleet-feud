@@ -174,7 +174,7 @@ export const getBonus = async (
   const stored = await ctx.store.hGet(keys.battle(battle.day), 'bonus');
   if (stored) {
     try {
-      const parsed = JSON.parse(stored) as BonusSnapshot;
+      const parsed: BonusSnapshot = JSON.parse(stored);
       if (parsed.slot === hourSlot(ctx.now())) return parsed;
     } catch {
       // copia dañada: se recalcula
