@@ -8,6 +8,7 @@ import { getLeaderboard } from '../core/leaderboard.ts';
 import { keys } from '../core/keys.ts';
 import { move } from '../core/move.ts';
 import { shoot } from '../core/shoot.ts';
+import { liveReddit } from '../core/redditActions.ts';
 import { updateShip } from '../core/ships.ts';
 import { spy } from '../core/spy.ts';
 import { getGameState } from '../core/state.ts';
@@ -131,6 +132,14 @@ game.post('/join', async (c) => {
     const { userId, username } = await identify();
     const day = await requireDay();
     const result = await joinBattle(liveCtx(), { day, userId, username, side });
+    if (!result.alreadyJoined) {
+      // La etiqueta del bando junto al nombre es un extra: si falla, el juego sigue.
+      const option = side === 'A' ? result.battle.optionA : result.battle.optionB;
+      const flair = `${side === 'A' ? '▲' : '●'} ${option}`.slice(0, 64);
+      liveReddit.setFlair(username, flair).catch((error: unknown) => {
+        console.error('No se pudo poner el flair:', error);
+      });
+    }
     return c.json<JoinResponse>({
       type: 'join',
       alreadyJoined: result.alreadyJoined,
