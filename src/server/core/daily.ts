@@ -9,12 +9,17 @@ import {
 } from './close.ts';
 import { dayOf, type Ctx } from './context.ts';
 import { keys } from './keys.ts';
-import { pollById, pollForDay, type Poll } from '../../shared/polls.ts';
+import { bestCommunityPoll, rotationPoll, type CommentInfo } from './pollSource.ts';
+import type { Poll } from '../../shared/polls.ts';
 
 /** Lo que el ciclo necesita de Reddit; se inyecta para poder probarlo. */
 export type RedditActions = {
   createPost(poll: Poll): Promise<{ id: string }>;
   postComment(postId: string, text: string): Promise<void>;
+  /** Comentarios de un post, para buscar propuestas "A vs B" de la comunidad. */
+  topComments(postId: string): Promise<CommentInfo[]>;
+  /** Pone en el subreddit la etiqueta del bando junto al nombre del usuario. */
+  setFlair(username: string, text: string): Promise<void>;
 };
 
 export type DailyResult = {
@@ -25,10 +30,29 @@ export type DailyResult = {
   created: { day: string; postId: string } | null;
 };
 
-/** Encuesta de un día: la forzada por moderadores si existe, si no la rotación de la lista. */
-export const choosePoll = async (ctx: Ctx, day: string): Promise<Poll> => {
+/**
+ * Encuesta de un día: la forzada por moderadores; si no, la propuesta más votada de la comunidad
+ * en el post anterior; si no hay ninguna, la rotación de la lista.
+ */
+export const choosePoll = async (
+  ctx: Ctx,
+  day: string,
+  reddit?: RedditActions
+): Promise<Poll> => {
   const forced = await ctx.store.get(keys.pollOverride(day));
-  return (forced ? pollById(forced) : undefined) ?? pollForDay(day);
+  if (!forced && reddit) {
+    const previous = await ctx.store.get(keys.currentDay);
+    const battle = previous && previous < day ? await getBattle(ctx, previous) : null;
+    if (battle?.postId) {
+      try {
+        const community = await bestCommunityPoll(ctx, await reddit.topComments(battle.postId));
+        if (community) return community;
+      } catch (error) {
+        console.error('No se pudieron leer las propuestas de la comunidad:', error);
+      }
+    }
+  }
+  return rotationPoll(ctx, day);
 };
 
 /**
@@ -85,7 +109,7 @@ const createToday = async (
   if (lock === 0) return null; // otra ejecución lo está creando
 
   try {
-    const poll = await choosePoll(ctx, today);
+    const poll = await choosePoll(ctx, today, reddit);
     const post = await reddit.createPost(poll);
     await createBattle(ctx, { day: today, poll, postId: post.id });
     return { day: today, postId: post.id };
