@@ -8,6 +8,7 @@ import { keys } from './keys.ts';
 import { shoot } from './shoot.ts';
 import { getPlayer } from './join.ts';
 import { makeCtx } from './testing.ts';
+import { addExtraPolls } from './pollSource.ts';
 import { POLLS, pollForDay } from '../../shared/polls.ts';
 
 const fakeReddit = () => {
@@ -17,6 +18,7 @@ const fakeReddit = () => {
   };
   let failPost = 0;
   let failComment = false;
+  let comments: { id: string; author: string; body: string; score: number }[] = [];
   const actions: RedditActions = {
     createPost: async (poll) => {
       if (failPost > 0) {
@@ -30,12 +32,15 @@ const fakeReddit = () => {
       if (failComment) throw new Error('sin permiso');
       calls.comments.push({ postId, text });
     },
+    topComments: async () => comments,
+    setFlair: async () => undefined,
   };
   return {
     actions,
     calls,
     failNextPosts: (n: number) => (failPost = n),
     failComments: (v: boolean) => (failComment = v),
+    setComments: (list: typeof comments) => (comments = list),
   };
 };
 
@@ -189,4 +194,68 @@ test('la tarea horaria recupera el día si falló la diaria y refresca el bonus'
   const stored = await ctx.store.hGet(keys.battle(TODAY), 'bonus');
   assert.ok(stored);
   assert.equal(JSON.parse(stored).slot, Math.floor(ctx.now() / HOUR_MS));
+});
+
+const nextDay = async (ctx: ReturnType<typeof makeCtx>): Promise<void> => {
+  ctx.clock.now += DAY_MS;
+};
+
+test('la propuesta más votada de la comunidad se convierte en la encuesta del día siguiente', async () => {
+  const ctx = makeCtx();
+  const reddit = fakeReddit();
+  await runDailyCycle(ctx, reddit.actions);
+  reddit.setComments([
+    { id: 'a', author: 'ana', body: 'Cats vs Dogs', score: 5 },
+    { id: 'b', author: 'bo', body: '🍕 Pizza vs 🌮 Tacos', score: 9 },
+    { id: 'c', author: 'cy', body: 'Tea vs Coffee', score: 1 },
+  ]);
+  await nextDay(ctx);
+  await runDailyCycle(ctx, reddit.actions);
+  const battle = await getBattle(ctx, '2026-12-03');
+  assert.equal(battle?.question, 'Pizza or Tacos?');
+  assert.equal(battle?.suggestedBy, 'bo');
+});
+
+test('sin votos suficientes, con formato raro o de un usuario excluido, se usa la rotación', async () => {
+  const ctx = makeCtx();
+  const reddit = fakeReddit();
+  await runDailyCycle(ctx, reddit.actions);
+  await ctx.store.hSet(keys.banned, { 'name:ana': '1' });
+  reddit.setComments([
+    { id: 'a', author: 'Ana', body: 'Cats vs Dogs', score: 50 },
+    { id: 'b', author: 'bo', body: 'I like turtles', score: 50 },
+    { id: 'c', author: 'cy', body: 'Tea vs Coffee', score: 2 },
+  ]);
+  await nextDay(ctx);
+  await runDailyCycle(ctx, reddit.actions);
+  const battle = await getBattle(ctx, '2026-12-03');
+  assert.equal(battle?.pollId, pollForDay('2026-12-03').id);
+  assert.equal(battle?.suggestedBy, '');
+});
+
+test('la pregunta forzada por moderadores manda sobre la comunidad', async () => {
+  const ctx = makeCtx();
+  const reddit = fakeReddit();
+  await runDailyCycle(ctx, reddit.actions);
+  reddit.setComments([{ id: 'a', author: 'ana', body: 'Cats vs Dogs', score: 50 }]);
+  await ctx.store.set(keys.pollOverride('2026-12-03'), POLLS[3]!.id);
+  await nextDay(ctx);
+  await runDailyCycle(ctx, reddit.actions);
+  assert.equal((await getBattle(ctx, '2026-12-03'))?.pollId, POLLS[3]!.id);
+});
+
+test('las preguntas añadidas por moderadores entran en la rotación', async () => {
+  const ctx = makeCtx();
+  await addExtraPolls(ctx, [
+    { id: 'mod-0', question: 'Best season?', optionA: 'Summer', optionB: 'Winter', emojiA: '☀️', emojiB: '❄️' },
+  ]);
+  const seen = new Set<string>();
+  const reddit = fakeReddit();
+  for (let i = 0; i < POLLS.length + 1; i += 1) {
+    await runDailyCycle(ctx, reddit.actions);
+    const day = new Date(ctx.now()).toISOString().slice(0, 10);
+    seen.add((await getBattle(ctx, day))?.pollId ?? '');
+    await nextDay(ctx);
+  }
+  assert.ok(seen.has('mod-0'));
 });
