@@ -31,16 +31,40 @@
         "endpoint": "/internal/menu/post-create"
       },
       {
-        "label": "Example form",
-        "description": "Show a simple form",
+        "label": "Replace today's question",
+        "description": "Fleet Feud: change the question of the open battle",
         "location": "subreddit",
         "forUserType": "moderator",
-        "endpoint": "/internal/menu/example-form"
+        "endpoint": "/internal/menu/replace-question"
+      },
+      {
+        "label": "Rename a ship",
+        "description": "Fleet Feud: rename an inappropriate ship name",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/rename-ship"
+      },
+      {
+        "label": "Ban user from Fleet Feud",
+        "description": "Fleet Feud: exclude (or readmit) a player",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/ban-user"
+      },
+      {
+        "label": "Add questions to the list",
+        "description": "Fleet Feud: add daily questions to the rotation",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/add-questions"
       }
     ]
   },
   "forms": {
-    "exampleForm": "/internal/form/example-submit"
+    "replaceQuestionForm": "/internal/form/replace-question",
+    "renameShipForm": "/internal/form/rename-ship",
+    "banUserForm": "/internal/form/ban-user",
+    "addQuestionsForm": "/internal/form/add-questions"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"
