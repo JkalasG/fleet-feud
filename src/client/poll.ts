@@ -1,0 +1,78 @@
+// Pantalla 1: encuesta y elección de bando.
+import { bonusForSide } from '../shared/bonus.ts';
+import type { GameState } from '../shared/protocol.ts';
+import type { Side } from '../shared/victory.ts';
+import { el, formatTimeLeft } from './dom.ts';
+
+type PollOptions = {
+  state: GameState;
+  onJoin: (side: Side) => Promise<void>;
+};
+
+export const renderPoll = ({ state, onJoin }: PollOptions): HTMLElement => {
+  const { battle, now } = state;
+  let selected: Side | null = null;
+
+  const confirm = el('button', 'fire', 'Pick a side');
+  confirm.disabled = true;
+
+  const card = (side: Side): HTMLButtonElement => {
+    const isA = side === 'A';
+    const count = isA ? battle.countA : battle.countB;
+    const other = isA ? battle.countB : battle.countA;
+    const bonus = bonusForSide(count, other);
+    const symbol = isA ? '▲' : '●';
+    const name = isA ? battle.optionA : battle.optionB;
+    const node = el(
+      'button',
+      `card ${isA ? 'a' : 'b'}`,
+      el('span', 'symbol', isA ? battle.emojiA : battle.emojiB),
+      el('span', 'name', `${symbol} ${name}`),
+      el('span', 'count', `${count} ${count === 1 ? 'ship' : 'ships'}`)
+    );
+    if (bonus.shot !== 'single') {
+      node.append(el('span', 'pill underdog', '⚡ Underdog bonus'));
+    }
+    return node;
+  };
+
+  const cardA = card('A');
+  const cardB = card('B');
+
+  const select = (side: Side): void => {
+    selected = side;
+    cardA.classList.toggle('selected', side === 'A');
+    cardB.classList.toggle('selected', side === 'B');
+    const name = side === 'A' ? battle.optionA : battle.optionB;
+    confirm.textContent = `Join ${name} ${side === 'A' ? '▲' : '●'}`;
+    confirm.className = `fire ${side === 'A' ? 'a' : 'b'}`;
+    confirm.disabled = false;
+  };
+  cardA.addEventListener('click', () => select('A'));
+  cardB.addEventListener('click', () => select('B'));
+
+  confirm.addEventListener('click', async () => {
+    if (!selected) return;
+    confirm.disabled = true;
+    try {
+      await onJoin(selected);
+    } finally {
+      confirm.disabled = false;
+    }
+  });
+
+  return el(
+    'section',
+    'poll',
+    el(
+      'div',
+      'header',
+      el('span', '', '⚓ FLEET FEUD'),
+      el('span', 'meta', `Battle ${battle.day} · ${formatTimeLeft(battle.endsAt - now)} left`)
+    ),
+    el('h2', 'question', battle.question),
+    el('div', 'cards', cardA, cardB),
+    confirm,
+    el('p', 'hint', "Your ship joins the side you pick. You can't switch today.")
+  );
+};
