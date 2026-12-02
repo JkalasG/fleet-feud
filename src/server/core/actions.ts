@@ -50,6 +50,7 @@ export const isActionReady = async (
   userId: string,
   kind: ActionKind
 ): Promise<boolean> =>
+  ctx.unlimited === true ||
   (await ctx.store.hGet(
     keys.cooldowns(day),
     slotField(kind, userId, hourSlot(ctx.now()))
@@ -65,6 +66,7 @@ export const reserveAction = async (
   userId: string,
   kind: ActionKind
 ): Promise<() => Promise<void>> => {
+  if (ctx.unlimited === true) return async () => undefined;
   const field = slotField(kind, userId, hourSlot(ctx.now()));
   const reserved = await ctx.store.hSetNX(
     keys.cooldowns(day),

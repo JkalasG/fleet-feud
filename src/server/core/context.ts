@@ -5,6 +5,10 @@ export type Ctx = {
   store: Store;
   now: () => number;
   random: () => number;
+  /** Modo pruebas: sin espera entre disparos ni espionajes. */
+  unlimited?: boolean;
+  /** Modo pruebas: barcos fantasma por bando al crear la batalla (0 o ausente = ninguno). */
+  ghosts?: number;
 };
 
 export const HOUR_MS = 3_600_000;
