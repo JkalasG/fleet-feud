@@ -3,6 +3,7 @@ import { bonusForSide } from '../shared/bonus.ts';
 import type { GameState } from '../shared/protocol.ts';
 import type { Side } from '../shared/victory.ts';
 import { el, formatTimeLeft } from './dom.ts';
+import { langButton, tr } from './i18n.ts';
 
 type PollOptions = {
   state: GameState;
@@ -15,7 +16,7 @@ export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement
   const { battle, now } = state;
   let selected: Side | null = null;
 
-  const confirm = el('button', 'fire', 'Pick a side');
+  const confirm = el('button', 'fire', tr('Pick a side', 'Elige un bando'));
   confirm.disabled = true;
 
   const card = (side: Side): HTMLButtonElement => {
@@ -30,10 +31,10 @@ export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement
       `card ${isA ? 'a' : 'b'}`,
       el('span', 'symbol', isA ? battle.emojiA : battle.emojiB),
       el('span', 'name', `${symbol} ${name}`),
-      el('span', 'count', `${count} ${count === 1 ? 'ship' : 'ships'}`)
+      el('span', 'count', tr(`${count} ${count === 1 ? 'ship' : 'ships'}`, `${count} ${count === 1 ? 'barco' : 'barcos'}`))
     );
     if (bonus.shot !== 'single') {
-      node.append(el('span', 'pill underdog', '⚡ Underdog bonus'));
+      node.append(el('span', 'pill underdog', tr('⚡ Underdog bonus', '⚡ Bonus de menos votados')));
     }
     return node;
   };
@@ -48,7 +49,7 @@ export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement
     cardA.classList.toggle('selected', side === 'A');
     cardB.classList.toggle('selected', side === 'B');
     const name = side === 'A' ? battle.optionA : battle.optionB;
-    confirm.textContent = `Join ${name} ${side === 'A' ? '▲' : '●'}`;
+    confirm.textContent = tr(`Join ${name} ${side === 'A' ? '▲' : '●'}`, `Unirme a ${name} ${side === 'A' ? '▲' : '●'}`);
     confirm.className = `fire ${side === 'A' ? 'a' : 'b'}`;
     confirm.disabled = false;
   };
@@ -72,16 +73,19 @@ export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement
       'div',
       'header',
       el('span', '', '⚓ FLEET FEUD'),
-      el('span', 'meta', `Battle ${battle.day} · ${formatTimeLeft(battle.endsAt - now)} left`)
+      el('span', 'meta', tr(`Battle ${battle.day} · ${formatTimeLeft(battle.endsAt - now)} left`, `Batalla ${battle.day} · quedan ${formatTimeLeft(battle.endsAt - now)}`)),
+      langButton()
     ),
     el('h2', 'question', battle.question),
-    battle.suggestedBy ? el('p', 'hint', `suggested by u/${battle.suggestedBy}`) : '',
+    battle.suggestedBy ? el('p', 'hint', tr(`suggested by u/${battle.suggestedBy}`, `sugerida por u/${battle.suggestedBy}`)) : '',
     el('div', 'cards', cardA, cardB),
     confirm,
     el(
       'p',
       'hint',
-      canPlay ? "Your ship joins the side you pick. You can't switch today." : 'Log in to Reddit to play'
+      canPlay
+        ? tr("Your ship joins the side you pick. You can't switch today.", 'Tu barco se une al bando que elijas. Hoy no puedes cambiar.')
+        : tr('Log in to Reddit to play', 'Inicia sesión en Reddit para jugar')
     )
   );
 };

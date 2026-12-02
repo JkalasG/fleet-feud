@@ -3,6 +3,7 @@
 import { context, navigateTo } from '@devvit/web/client';
 import { errorText, move, shoot, spy } from './api.ts';
 import { el, formatClock, formatTimeLeft, toast } from './dom.ts';
+import { langButton, tr } from './i18n.ts';
 import { hint, showRules } from './hints.ts';
 import { showLeaderboard } from './leaderboard.ts';
 import { showResults } from './results.ts';
@@ -40,6 +41,12 @@ const seenOnce = (key: string): boolean => {
   }
 };
 
+const SPY_TEXT = (): string =>
+  tr(
+    "You're now a 🕵️ SPY. Every hour, scan an area of the enemy sea to reveal their ships to your team.",
+    'Ahora eres 🕵️ ESPÍA. Cada hora, escanea una zona del mar enemigo para mostrar sus barcos a tu equipo.'
+  );
+
 const clockTime = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -71,8 +78,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
   const banner = el('button', 'banner');
   banner.hidden = true;
   const tabs = el('div', 'tabs');
-  const tabEnemy = el('button', 'tab on', '🎯 Enemy sea');
-  const tabMine = el('button', 'tab', '⚓ My sea');
+  const tabEnemy = el('button', 'tab on', tr('🎯 Enemy sea', '🎯 Mar enemigo'));
+  const tabMine = el('button', 'tab', tr('⚓ My sea', '⚓ Mi mar'));
   tabs.append(tabEnemy, tabMine);
   const panel = el('div', 'actions');
   const root = el('section', 'battle', header, banner, sea.element, tabs, panel);
@@ -142,7 +149,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     const help = el('button', 'mode-toggle secondary', 'ⓘ');
     help.addEventListener('click', showRules);
     const board = el('button', 'mode-toggle secondary', '🏆');
-    board.setAttribute('aria-label', 'Leaderboard');
+    board.setAttribute('aria-label', tr('Leaderboard', 'Clasificación'));
     board.addEventListener('click', () => showLeaderboard(state));
     const toggle = el('button', 'mode-toggle secondary', sea.mode() === '3d' ? '2D' : '3D');
     toggle.addEventListener('click', async () => {
@@ -153,10 +160,15 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       el(
         'div',
         'header',
-        el('span', 'meta', open ? `${formatTimeLeft(battle.endsAt - now())} left` : 'closed'),
-        me && !me.alive ? el('span', 'pill', '🕵️ SPY') : '',
+        el(
+          'span',
+          'meta',
+          open ? tr(`${formatTimeLeft(battle.endsAt - now())} left`, `quedan ${formatTimeLeft(battle.endsAt - now())}`) : tr('closed', 'cerrada')
+        ),
+        me && !me.alive ? el('span', 'pill', tr('🕵️ SPY', '🕵️ ESPÍA')) : '',
         toggle,
         board,
+        langButton(),
         help
       )
     );
@@ -172,8 +184,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     banner.hidden = !spotted;
     if (!spotted || !me || me.spottedAt === null) return;
     banner.textContent = me.canMove
-      ? `⚠️ You've been spotted at ${clockTime(me.spottedAt)}! Move →`
-      : `⚠️ You've been spotted. No moves left — good luck, captain.`;
+      ? tr(`⚠️ You've been spotted at ${clockTime(me.spottedAt)}! Move →`, `⚠️ ¡Te han localizado a las ${clockTime(me.spottedAt)}! Muévete →`)
+      : tr(`⚠️ You've been spotted. No moves left — good luck, captain.`, `⚠️ Te han localizado. No te quedan movimientos: suerte, capitán.`);
   };
   banner.addEventListener('click', () => {
     if (state.me?.canMove) {
@@ -192,26 +204,26 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
   const renderEnemyPanel = (): void => {
     const { me, battle } = state;
     if (battle.status === 'closed' || !me) {
-      const results = el('button', 'fire', '🏆 See results');
+      const results = el('button', 'fire', tr('🏆 See results', '🏆 Ver resultados'));
       results.addEventListener('click', () => showResults(state));
       panel.replaceChildren(results);
       return;
     }
     const rivals = me.side === 'A' ? battle.countB : battle.countA;
     if (rivals === 0) {
-      const share = el('button', 'secondary', '🔗 Share this post');
+      const share = el('button', 'secondary', tr('🔗 Share this post', '🔗 Compartir este post'));
       share.addEventListener('click', async () => {
         const url = context.postId
           ? `https://www.reddit.com/comments/${context.postId.replace('t3_', '')}`
           : window.location.href;
         try {
           await navigator.clipboard.writeText(url);
-          toast('Link copied! Invite a friend 🚢');
+          toast(tr('Link copied! Invite a friend 🚢', '¡Enlace copiado! Invita a un amigo 🚢'));
         } catch {
           toast(url);
         }
       });
-      panel.replaceChildren(el('p', 'status', 'Waiting for the other side… Invite a friend!'), share);
+      panel.replaceChildren(el('p', 'status', tr('Waiting for the other side… Invite a friend!', 'Esperando al otro bando… ¡Invita a un amigo!')), share);
       return;
     }
     const spying = !me.alive;
@@ -225,16 +237,17 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       status.textContent = '';
     } else if (!me.actionReady) {
       actionButton.disabled = true;
-      actionButton.textContent = `⏱ Next ${spying ? 'scan' : 'shot'} in ${formatClock(me.nextActionAt - now())}`;
+      const clock = formatClock(me.nextActionAt - now());
+      actionButton.textContent = tr(`⏱ Next ${spying ? 'scan' : 'shot'} in ${clock}`, `⏱ Próximo ${spying ? 'escaneo' : 'disparo'} en ${clock}`);
       status.textContent = '';
     } else if (!selected) {
       actionButton.disabled = true;
-      actionButton.textContent = spying ? 'Tap a square to scan' : 'Tap a square to aim';
+      actionButton.textContent = spying ? tr('Tap a square to scan', 'Toca una casilla para escanear') : tr('Tap a square to aim', 'Toca una casilla para apuntar');
       status.textContent = '';
     } else {
       actionButton.disabled = false;
-      const extra = cells > 1 ? ` · ${cells} cells` : '';
-      actionButton.textContent = spying ? `🕵️ SCAN AROUND ${target}` : `🎯 FIRE AT ${target}${extra}`;
+      const extra = cells > 1 ? tr(` · ${cells} cells`, ` · ${cells} casillas`) : '';
+      actionButton.textContent = spying ? tr(`🕵️ SCAN AROUND ${target}`, `🕵️ ESCANEAR ${target}`) : tr(`🎯 FIRE AT ${target}${extra}`, `🎯 DISPARAR A ${target}${extra}`);
       status.textContent = '';
     }
     panel.replaceChildren(status, actionButton);
@@ -247,24 +260,24 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       return;
     }
     const rank = rankForXp(ship?.xp ?? 0);
-    let condition = `🟢 Afloat at ${cellLabel(me.cell)}`;
+    let condition = tr(`🟢 Afloat at ${cellLabel(me.cell)}`, `🟢 A flote en ${cellLabel(me.cell)}`);
     let danger = false;
-    if (!me.alive) condition = `💀 Sunk — you're now a spy`;
+    if (!me.alive) condition = tr(`💀 Sunk — you're now a spy`, `💀 Hundido: ahora eres espía`);
     else if (me.spottedAt !== null) {
-      condition = `⚠️ Spotted at ${clockTime(me.spottedAt)} — move now!`;
+      condition = tr(`⚠️ Spotted at ${clockTime(me.spottedAt)} — move now!`, `⚠️ Localizado a las ${clockTime(me.spottedAt)}: ¡muévete ya!`);
       danger = true;
     }
     const moveButton = el('button', 'fire a');
     const open = state.battle.status === 'open';
     if (moveMode) {
-      moveButton.textContent = selected ? `Move to ${cellLabel(selected)} (1 left today)` : 'Tap a free square';
+      moveButton.textContent = selected ? tr(`Move to ${cellLabel(selected)} (1 left today)`, `Mover a ${cellLabel(selected)} (1 restante hoy)`) : tr('Tap a free square', 'Toca una casilla libre');
       moveButton.disabled = !selected || busy;
     } else {
-      moveButton.textContent = me.canMove ? '🔀 MOVE SHIP' : '🔀 No moves left today';
+      moveButton.textContent = me.canMove ? tr('🔀 MOVE SHIP', '🔀 MOVER BARCO') : tr('🔀 No moves left today', '🔀 Sin movimientos hoy');
       moveButton.disabled = !me.canMove || !open;
     }
     moveButton.addEventListener('click', moveClick);
-    const edit = el('button', 'secondary', moveMode ? 'Cancel' : '✏️ Edit');
+    const edit = el('button', 'secondary', moveMode ? tr('Cancel', 'Cancelar') : tr('✏️ Edit', '✏️ Editar'));
     edit.addEventListener('click', () => {
       if (moveMode) {
         moveMode = false;
@@ -279,9 +292,9 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       el(
         'div',
         'ship-card',
-        el('strong', '', `⚓ ${ship?.name ?? me.shipName} · Rank ${rank.level}`),
+        el('strong', '', `⚓ ${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level}`),
         el('span', danger ? 'danger' : '', condition),
-        el('span', '', `Moves left today: ${me.canMove ? 1 : 0} · Sunk: ${me.sinks + me.spySinks}`),
+        el('span', '', tr(`Moves left today: ${me.canMove ? 1 : 0} · Sunk: ${me.sinks + me.spySinks}`, `Movimientos hoy: ${me.canMove ? 1 : 0} · Hundidos: ${me.sinks + me.spySinks}`)),
         el('div', 'row', moveButton, edit)
       )
     );
@@ -301,7 +314,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     redraw();
     renderPanel();
     if (next === 'mine') {
-      hint('mine', 'This is your ship. If an enemy spy spots you, move it!');
+      hint('mine', tr('This is your ship. If an enemy spy spots you, move it!', 'Este es tu barco. Si un espía enemigo te localiza, ¡muévelo!'));
     }
   }
   tabEnemy.addEventListener('click', () => setTab('enemy'));
@@ -314,7 +327,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       if (!moveMode) return;
       const blocked = new Set([...(state.mine?.shots ?? []), ...(state.mine?.allies ?? []), state.me.cell].map(cellKey));
       if (blocked.has(cellKey(cell))) {
-        toast("That square isn't free");
+        toast(tr("That square isn't free", 'Esa casilla no está libre'));
         return;
       }
     }
@@ -332,11 +345,11 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
   };
 
   const showSunk = (username: string, shipName: string): void => {
-    const brag = el('button', 'secondary', 'Brag in comments');
+    const brag = el('button', 'secondary', tr('Brag in comments', 'Presumir en comentarios'));
     brag.addEventListener('click', () => {
       if (context.postId) navigateTo(`https://www.reddit.com/comments/${context.postId.replace('t3_', '')}`);
     });
-    modal(el('h3', '', '💥 Direct hit!'), el('p', '', `You sank the ${shipName} of u/${username}!`), brag);
+    modal(el('h3', '', tr('💥 Direct hit!', '💥 ¡Impacto directo!')), el('p', '', tr(`You sank the ${shipName} of u/${username}!`, `¡Hundiste el ${shipName} de u/${username}!`)), brag);
   };
 
   actionButton.addEventListener('click', async () => {
@@ -352,12 +365,12 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         selected = null;
         apply(response.state);
         if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
-        hint('after-shot', 'Check back in an hour for your next shot ⏱');
+        hint('after-shot', tr('Check back in an hour for your next shot ⏱', 'Vuelve en una hora para tu próximo disparo ⏱'));
         const first = response.sunk[0];
         if (first) showSunk(first.username, first.shipName);
         else {
           const hits = response.cells.filter((c) => c.result === 'hit').length;
-          toast(hits > 0 ? `💥 ${hits} hit${hits > 1 ? 's' : ''}` : `💧 Miss at ${cellLabel(cell)}`);
+          toast(hits > 0 ? tr(`💥 ${hits} hit${hits > 1 ? 's' : ''}`, `💥 ${hits} impacto${hits > 1 ? 's' : ''}`) : tr(`💧 Miss at ${cellLabel(cell)}`, `💧 Agua en ${cellLabel(cell)}`));
         }
         if (response.battleOver) setTimeout(() => showResults(state), 800);
       } else {
@@ -367,8 +380,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         apply(response.state);
         toast(
           response.spotted.length > 0
-            ? `🕵️ Spotted ${response.spotted.length} ship${response.spotted.length > 1 ? 's' : ''}! Your team can see them now.`
-            : '🕵️ Area clear. No ships here.'
+            ? tr(`🕵️ Spotted ${response.spotted.length} ship${response.spotted.length > 1 ? 's' : ''}! Your team can see them now.`, `🕵️ ¡${response.spotted.length} barco${response.spotted.length > 1 ? 's' : ''} localizado${response.spotted.length > 1 ? 's' : ''}! Tu equipo ya los ve.`)
+            : tr('🕵️ Area clear. No ships here.', '🕵️ Zona despejada. Aquí no hay barcos.')
         );
       }
     } catch (error) {
@@ -401,7 +414,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       moveMode = false;
       selected = null;
       apply(response.state);
-      toast(`Moved to ${cellLabel(response.to)}. Enemy intel on ${cellLabel(response.from)} is now useless 😏`);
+      toast(tr(`Moved to ${cellLabel(response.to)}. Enemy intel on ${cellLabel(response.from)} is now useless 😏`, `Te moviste a ${cellLabel(response.to)}. La información enemiga sobre ${cellLabel(response.from)} ya no sirve 😏`));
     } catch (error) {
       toast(errorText(error));
       await onRefresh();
@@ -415,7 +428,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
   const flushTeam = (): void => {
     teamTimer = undefined;
     if (pendingTeam === 0) return;
-    toast(pendingTeam === 1 ? '▲ Your team sank a ship' : `▲ ${pendingTeam} ships sunk by your team`);
+    toast(pendingTeam === 1 ? tr('▲ Your team sank a ship', '▲ Tu equipo hundió un barco') : tr(`▲ ${pendingTeam} ships sunk by your team`, `▲ Tu equipo hundió ${pendingTeam} barcos`));
     pendingTeam = 0;
     lastTeamToast = Date.now();
   };
@@ -469,13 +482,13 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
 
   render();
   if (initial.me?.alive && initial.battle.status === 'open') {
-    hint('aim', 'Tap a square to aim. You get 1 shot every hour.');
+    hint('aim', tr('Tap a square to aim. You get 1 shot every hour.', 'Toca una casilla para apuntar. Tienes 1 disparo cada hora.'));
   }
   if (initial.me && !initial.me.alive && seenOnce(`spy-${initial.battle.day}`)) {
-    hint('spy', 'Scan an area to reveal enemy ships to your team.');
+    hint('spy', tr('Scan an area to reveal enemy ships to your team.', 'Escanea una zona para mostrar los barcos enemigos a tu equipo.'));
     modal(
-      el('h3', '', '💀 Your ship was sunk'),
-      el('p', '', "You're now a 🕵️ SPY. Every hour, scan an area of the enemy sea to reveal their ships to your team.")
+      el('h3', '', tr('💀 Your ship was sunk', '💀 Tu barco fue hundido')),
+      el('p', '', SPY_TEXT())
     );
   }
 
@@ -489,8 +502,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       state = next;
       if (wasAlive && next.me && !next.me.alive) {
         modal(
-          el('h3', '', '💀 Your ship was sunk'),
-          el('p', '', "You're now a 🕵️ SPY. Every hour, scan an area of the enemy sea to reveal their ships to your team.")
+          el('h3', '', tr('💀 Your ship was sunk', '💀 Tu barco fue hundido')),
+          el('p', '', SPY_TEXT())
         );
         selected = null;
         moveMode = false;

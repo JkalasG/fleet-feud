@@ -1,14 +1,15 @@
 // Pantalla 6: ranking del día con tres pestañas y tu posición siempre visible.
 import { getLeaderboard } from './api.ts';
 import { el, toast } from './dom.ts';
+import { tr } from './i18n.ts';
 import type { GameState, LeaderTab, Leaderboard } from '../shared/protocol.ts';
 
 type TabName = 'gunners' | 'spies' | 'survivors';
 
-const TABS: { name: TabName; label: string; unit: string }[] = [
-  { name: 'gunners', label: '💥 Gunners', unit: 'sunk' },
-  { name: 'spies', label: '🕵️ Spies', unit: 'sunk' },
-  { name: 'survivors', label: '🟢 Survivors', unit: '' },
+const TABS = (): { name: TabName; label: string; unit: string }[] => [
+  { name: 'gunners', label: tr('💥 Gunners', '💥 Artilleros'), unit: 'sunk' },
+  { name: 'spies', label: tr('🕵️ Spies', '🕵️ Espías'), unit: 'sunk' },
+  { name: 'survivors', label: tr('🟢 Survivors', '🟢 Supervivientes'), unit: '' },
 ];
 
 const row = (entry: LeaderTab['rows'][number], unit: string, first: boolean): HTMLElement =>
@@ -21,7 +22,7 @@ const row = (entry: LeaderTab['rows'][number], unit: string, first: boolean): HT
       'who',
       el('strong', '', `${entry.side === 'A' ? '▲' : '●'} u/${entry.username}`),
       el('small', '', entry.shipName),
-      first && unit === 'sunk' ? el('small', 'admiral', '⚓ Admiral of the day') : ''
+      first && unit === 'sunk' ? el('small', 'admiral', tr('⚓ Admiral of the day', '⚓ Almirante del día')) : ''
     ),
     el('span', 'score', unit ? `${entry.score}` : '🟢')
   );
@@ -36,22 +37,22 @@ export const showLeaderboard = (state: GameState): void => {
   const render = (): void => {
     if (!board) return;
     const tab = board[current];
-    const unit = TABS.find((candidate) => candidate.name === current)?.unit ?? '';
+    const unit = TABS().find((candidate) => candidate.name === current)?.unit ?? '';
     list.replaceChildren(
       ...(tab.rows.length > 0
         ? tab.rows.map((entry, index) => row(entry, unit, index === 0))
-        : [el('li', 'hint', 'Nobody here yet')])
+        : [el('li', 'hint', tr('Nobody here yet', 'Aún no hay nadie'))])
     );
     mine.textContent = tab.me
-      ? `You: #${tab.me.rank}${unit ? ` · ${tab.me.score} ${tab.me.score === 1 ? 'ship' : 'ships'}` : ''}`
+      ? `${tr('You', 'Tú')}: #${tab.me.rank}${unit ? ` · ${tab.me.score} ${tr(tab.me.score === 1 ? 'ship' : 'ships', tab.me.score === 1 ? 'barco' : 'barcos')}` : ''}`
       : state.me
-        ? 'You: not ranked yet'
+        ? tr('You: not ranked yet', 'Tú: sin clasificar aún')
         : '';
     for (const [name, button] of buttons) button.classList.toggle('on', name === current);
   };
 
   const tabs = el('div', 'tabs');
-  for (const tab of TABS) {
+  for (const tab of TABS()) {
     const button = el('button', 'tab', tab.label);
     button.addEventListener('click', () => {
       current = tab.name;
@@ -61,8 +62,8 @@ export const showLeaderboard = (state: GameState): void => {
     tabs.append(button);
   }
 
-  const close = el('button', 'secondary', 'Close');
-  const card = el('div', 'modal-card leaderboard', el('h3', '', `Leaderboard · ${state.battle.day}`), tabs, list, mine, close);
+  const close = el('button', 'secondary', tr('Close', 'Cerrar'));
+  const card = el('div', 'modal-card leaderboard', el('h3', '', `${tr('Leaderboard', 'Clasificación')} · ${state.battle.day}`), tabs, list, mine, close);
   const overlay = el('div', 'modal', card);
   close.addEventListener('click', () => overlay.remove());
   document.body.append(overlay);
@@ -73,7 +74,7 @@ export const showLeaderboard = (state: GameState): void => {
       render();
     })
     .catch(() => {
-      toast('Could not load the leaderboard');
+      toast(tr('Could not load the leaderboard', 'No se pudo cargar la clasificación'));
       overlay.remove();
     });
 };

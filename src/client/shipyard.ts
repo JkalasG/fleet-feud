@@ -2,6 +2,7 @@
 import { rankForXp } from '../shared/progression.ts';
 import { checkShipName, MAX_SHIP_NAME, PIECES, type Piece, type ShipLook } from '../shared/ship.ts';
 import { el, toast } from './dom.ts';
+import { langButton, pieceName, tr } from './i18n.ts';
 import { SHIP_COLORS } from './seaView.ts';
 import { drawShip } from './shipArt.ts';
 
@@ -23,10 +24,10 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
   input.value = name;
   input.maxLength = MAX_SHIP_NAME;
   input.autocomplete = 'off';
-  input.setAttribute('aria-label', 'Ship name');
+  input.setAttribute('aria-label', tr('Ship name', 'Nombre del barco'));
   const counter = el('span', 'counter');
   const problem = el('p', 'problem');
-  const launch = el('button', 'fire a', '⚓ LAUNCH MY SHIP');
+  const launch = el('button', 'fire a', tr('⚓ LAUNCH MY SHIP', '⚓ BOTAR MI BARCO'));
   const preview = el('canvas', 'ship-preview');
   preview.width = 320;
   preview.height = 190;
@@ -39,10 +40,10 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
     problem.textContent = checked.ok
       ? ''
       : checked.reason === 'not_allowed'
-        ? "That name isn't allowed"
+        ? tr("That name isn't allowed", 'Ese nombre no está permitido')
         : checked.reason === 'empty'
-          ? 'Give your ship a name'
-          : `Max ${MAX_SHIP_NAME} characters`;
+          ? tr('Give your ship a name', 'Ponle nombre a tu barco')
+          : tr(`Max ${MAX_SHIP_NAME} characters`, `Máximo ${MAX_SHIP_NAME} caracteres`);
     launch.disabled = !checked.ok;
     return checked.ok;
   };
@@ -60,7 +61,7 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
       const button = pieceButton(slot, piece, unlocked);
       button.addEventListener('click', () => {
         if (!unlocked) {
-          toast(`Unlocks at Rank ${piece.level}`);
+          toast(tr(`Unlocks at Rank ${piece.level}`, `Se desbloquea en el rango ${piece.level}`));
           return;
         }
         chosen[slot] = piece.id;
@@ -81,7 +82,7 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
     if (!saved) launch.disabled = false;
   });
 
-  const skip = el('button', 'secondary', 'Skip →');
+  const skip = el('button', 'secondary', tr('Skip →', 'Omitir →'));
   skip.addEventListener('click', onSkip);
 
   validate();
@@ -90,14 +91,14 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
   return el(
     'section',
     'poll shipyard',
-    el('div', 'header', el('span', '', 'Build your ship'), skip),
+    el('div', 'header', el('span', '', tr('Build your ship', 'Construye tu barco')), langButton(), skip),
     preview,
-    el('div', 'name-row', el('label', '', 'Name'), input, counter),
+    el('div', 'name-row', el('label', '', tr('Name', 'Nombre')), input, counter),
     problem,
-    row('color', 'Color'),
-    row('hull', 'Hull'),
-    row('sail', 'Sail'),
-    row('flag', 'Flag'),
+    row('color', tr('Color', 'Color')),
+    row('hull', tr('Hull', 'Casco')),
+    row('sail', tr('Sail', 'Vela')),
+    row('flag', tr('Flag', 'Bandera')),
     launch
   );
 };
@@ -106,8 +107,8 @@ const pieceButton = (slot: keyof ShipLook, piece: Piece, unlocked: boolean): HTM
   if (slot === 'color') {
     const swatch = el('button', `swatch${unlocked ? '' : ' locked-swatch'}`, unlocked ? '' : '🔒');
     swatch.style.background = SHIP_COLORS[piece.id] ?? '#ffffff';
-    swatch.setAttribute('aria-label', unlocked ? piece.label : `${piece.label} (locked)`);
+    swatch.setAttribute('aria-label', unlocked ? pieceName(piece.label) : `${pieceName(piece.label)} (${tr('locked', 'bloqueado')})`);
     return swatch;
   }
-  return el('button', `piece${unlocked ? '' : ' locked'}`, unlocked ? piece.label : `🔒 ${piece.label}`);
+  return el('button', `piece${unlocked ? '' : ' locked'}`, unlocked ? pieceName(piece.label) : `🔒 ${pieceName(piece.label)}`);
 };

@@ -2,6 +2,7 @@
 import { requestExpandedMode } from '@devvit/web/client';
 import { getState } from './api.ts';
 import { el } from './dom.ts';
+import { tr } from './i18n.ts';
 import type { GameState } from '../shared/protocol.ts';
 
 const root = document.getElementById('root');
@@ -22,20 +23,24 @@ const render = (state: GameState): void => {
   if (closed) {
     note =
       battle.winner === 'draw'
-        ? '🤝 Draw'
+        ? tr('🤝 Draw', '🤝 Empate')
         : battle.winner === 'A'
-          ? '🏆 ' + battle.optionA + ' won'
+          ? tr('🏆 ' + battle.optionA + ' won', '🏆 Ganó ' + battle.optionA)
           : battle.winner === 'B'
-            ? '🏆 ' + battle.optionB + ' won'
+            ? tr('🏆 ' + battle.optionB + ' won', '🏆 Ganó ' + battle.optionB)
             : '';
   } else if (me?.alive && me.spottedAt !== null) {
-    note = "⚠️ You've been spotted!";
+    note = tr("⚠️ You've been spotted!", '⚠️ ¡Te han localizado!');
   } else if (me) {
     const minutes = Math.max(1, Math.ceil((me.nextActionAt - state.now) / 60000));
-    note = me.actionReady ? (me.alive ? '🎯 Ready to fire!' : '🕵️ Ready to scan!') : '⏱ Next ' + (me.alive ? 'shot' : 'scan') + ' in ' + minutes + ' min';
+    note = me.actionReady
+      ? me.alive
+        ? tr('🎯 Ready to fire!', '🎯 ¡Listo para disparar!')
+        : tr('🕵️ Ready to scan!', '🕵️ ¡Listo para escanear!')
+      : tr('⏱ Next ' + (me.alive ? 'shot' : 'scan') + ' in ' + minutes + ' min', '⏱ Próximo ' + (me.alive ? 'disparo' : 'escaneo') + ' en ' + minutes + ' min');
   }
 
-  const label = closed ? 'See the result' : me ? '⚓ BACK TO BATTLE' : '⚓ PICK A SIDE';
+  const label = closed ? tr('See the result', 'Ver el resultado') : me ? tr('⚓ BACK TO BATTLE', '⚓ VOLVER A LA BATALLA') : tr('⚓ PICK A SIDE', '⚓ ELIGE UN BANDO');
   const button = el('button', '', label);
   button.addEventListener('click', (event) => requestExpandedMode(event, 'game'));
 
@@ -53,8 +58,8 @@ const render = (state: GameState): void => {
       'p',
       'sunk',
       closed
-        ? `Final: ${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% sunk`
-        : `💥 ${battle.optionA} ${battle.percentA}% sunk · ${battle.optionB} ${battle.percentB}% sunk`
+        ? tr(`Final: ${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% sunk`, `Final: ${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% hundido`)
+        : tr(`💥 ${battle.optionA} ${battle.percentA}% sunk · ${battle.optionB} ${battle.percentB}% sunk`, `💥 ${battle.optionA} ${battle.percentA}% hundido · ${battle.optionB} ${battle.percentB}% hundido`)
     ),
     note ? el('p', 'note', note) : '',
     button

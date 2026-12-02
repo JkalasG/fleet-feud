@@ -1,3 +1,4 @@
+import { tr } from './i18n.ts';
 // Llamadas del cliente al servidor del juego. Todo pasa por aquí para tratar los errores en un solo sitio.
 import type {
   ApiError,
@@ -24,32 +25,35 @@ export class ClientError extends Error {
   }
 }
 
-const MESSAGES: Record<string, string> = {
-  no_battle: 'No battle today yet. Check back soon.',
-  battle_closed: 'This battle is over.',
-  not_joined: 'Pick a side first.',
-  already_joined: 'You already picked a side today.',
-  ship_sunk: 'Your ship was sunk.',
-  not_sunk: 'Only sunk ships can spy.',
-  cooldown: "Your next action isn't ready yet.",
-  out_of_bounds: "That square isn't in the sea.",
-  already_shot: 'That square was already hit. Pick another.',
-  already_moved: 'You already moved today.',
-  cell_taken: "That square isn't free.",
-  cell_shot: 'That square was already hit.',
-  banned: "You can't play in this community right now.",
+const MESSAGES: Record<string, readonly [string, string]> = {
+  no_battle: ['No battle today yet. Check back soon.', 'Todavía no hay batalla hoy. Vuelve pronto.'],
+  battle_closed: ['This battle is over.', 'Esta batalla ha terminado.'],
+  not_joined: ['Pick a side first.', 'Elige un bando primero.'],
+  already_joined: ['You already picked a side today.', 'Ya elegiste bando hoy.'],
+  ship_sunk: ['Your ship was sunk.', 'Tu barco está hundido.'],
+  not_sunk: ['Only sunk ships can spy.', 'Solo los barcos hundidos pueden espiar.'],
+  cooldown: ["Your next action isn't ready yet.", 'Tu próxima acción aún no está lista.'],
+  out_of_bounds: ["That square isn't in the sea.", 'Esa casilla no está en el mar.'],
+  already_shot: ['That square was already hit. Pick another.', 'Esa casilla ya fue disparada. Elige otra.'],
+  already_moved: ['You already moved today.', 'Ya te moviste hoy.'],
+  cell_taken: ["That square isn't free.", 'Esa casilla no está libre.'],
+  cell_shot: ['That square was already hit.', 'Esa casilla ya fue disparada.'],
+  banned: ["You can't play in this community right now.", 'Ahora no puedes jugar en esta comunidad.'],
 };
 
-/** Texto en inglés para mostrar al jugador a partir de un error de la API. */
+/** Texto en el idioma del jugador a partir de un error de la API. */
 export const errorText = (error: unknown): string => {
   if (error instanceof ClientError) {
     // Los errores de validación del servidor ("invalid") ya llevan un mensaje útil del filtro de nombres.
     if (error.code === 'invalid') {
-      return /[a-z]/i.test(error.message) && !/[áéíóúñ]/i.test(error.message) ? error.message : 'Invalid request.';
+      return /[a-z]/i.test(error.message) && !/[áéíóúñ]/i.test(error.message)
+        ? error.message
+        : tr('Invalid request.', 'Solicitud no válida.');
     }
-    return MESSAGES[error.code] ?? 'Something went wrong.';
+    const known = MESSAGES[error.code];
+    return known ? tr(known[0], known[1]) : tr('Something went wrong.', 'Algo salió mal.');
   }
-  return 'Connection lost. Retrying…';
+  return tr('Connection lost. Retrying…', 'Conexión perdida. Reintentando…');
 };
 
 const call = async <T>(path: string, body?: object): Promise<T> => {
