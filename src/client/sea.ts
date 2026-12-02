@@ -19,7 +19,9 @@ const STORAGE_KEY = 'fleet-feud:mode';
 const hasWebGL = (): boolean => {
   try {
     const probe = document.createElement('canvas');
-    return Boolean(probe.getContext('webgl2') ?? probe.getContext('webgl'));
+    const gl = probe.getContext('webgl2') ?? probe.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return Boolean(gl);
   } catch {
     return false;
   }
@@ -69,17 +71,7 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
     try {
       const { createScene } = await import('./scene3d.ts');
       if (ticket !== generation) return;
-      mount(
-        createScene({
-          onSelect,
-          // Plan B automático: si ni con menos calidad llega a la fluidez, se pasa al tablero 2D.
-          onPoor: () => {
-            remember('2d');
-            show2d();
-          },
-        }),
-        '3d'
-      );
+      mount(createScene({ onSelect }), '3d');
     } catch (error) {
       console.error('No se pudo iniciar la escena 3D', error);
       show2d();

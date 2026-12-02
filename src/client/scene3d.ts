@@ -37,26 +37,24 @@ import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView 
 
 const TILT = (55 * Math.PI) / 180;
 const MAX_PARTICLES = 200;
-const SLOW_FPS = 40;
+const SLOW_FPS = 15;
 const DEGRADE_AFTER_MS = 3000;
 const MAP_SIZE = 96;
 
 type SceneOptions = {
   onSelect: (cell: Cell) => void;
-  /** Se llama si la escena no consigue fluidez ni bajando la calidad. */
-  onPoor: () => void;
 };
 
 type Anim = { update: (now: number) => boolean };
 
 const centerOf = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 0.5);
 
-export const createScene = ({ onSelect, onPoor }: SceneOptions): SeaView => {
+export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   const renderer = new WebGLRenderer({
-    antialias: window.devicePixelRatio < 2,
+    antialias: false,
     powerPreference: 'low-power',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.setClearColor(0x0b2545);
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'none';
@@ -566,24 +564,35 @@ export const createScene = ({ onSelect, onPoor }: SceneOptions): SeaView => {
     placeCamera();
   };
 
+  const hasLiveParticles = (): boolean => life.some((value) => value > 0);
+
   const checkQuality = (now: number): void => {
     const first = frameTimes[0];
     if (first === undefined || now - first < DEGRADE_AFTER_MS) return;
     const fps = ((frameTimes.length - 1) * 1000) / (now - first);
     if (fps >= SLOW_FPS) return;
     frameTimes.length = 0;
-    quality += 1;
-    if (quality === 1) {
+    // Equipo lento: se quitan las olas y se baja la resolución, pero nunca se cambia de modo solo.
+    if (quality === 0) {
+      quality = 1;
       renderer.setPixelRatio(1);
       resize();
-    } else {
-      onPoor();
     }
   };
+
+  let lastRender = 0;
 
   function step(now: number): void {
     raf = 0;
     if (disposed || document.visibilityState === 'hidden') return;
+
+    // En reposo solo se mueven las olas: basta con ~20 fps.
+    const idle = anims.length === 0 && !hasLiveParticles();
+    if (idle && now - lastRender < 48) {
+      if (quality === 0) requestLoop();
+      return;
+    }
+    lastRender = now;
 
     frameTimes.push(now);
     while (frameTimes.length > 0 && now - (frameTimes[0] ?? now) > DEGRADE_AFTER_MS + 500) {
