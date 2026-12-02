@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createBattle } from './battle.ts';
 import { joinBattle, getPlayer } from './join.ts';
 import { getOrCreateShip, updateShip } from './ships.ts';
+import { keys } from './keys.ts';
 import { makeCtx } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
 import { DEFAULT_LOOK } from '../../shared/ship.ts';
@@ -47,4 +48,17 @@ test('si ya está en una batalla, el nombre nuevo se ve en ella', async () => {
   await joinBattle(ctx, { day: DAY, userId: 'u1', username: 'ana', side: 'A' });
   await updateShip(ctx, { userId: 'u1', username: 'ana', day: DAY, update: valid });
   assert.equal((await getPlayer(ctx, DAY, 'u1'))?.shipName, 'HMS Pickle');
+});
+
+test('las piezas de rango se desbloquean al subir de nivel', async () => {
+  const ctx = makeCtx();
+  const look = { ...DEFAULT_LOOK, hull: 'frigate' };
+  const update = { name: 'Big Boat', look };
+  await assert.rejects(
+    updateShip(ctx, { userId: 'u1', username: 'ana', day: null, update }),
+    { code: 'invalid' }
+  );
+  await ctx.store.hSet(keys.ship('u1'), { xp: '600' });
+  const ship = await updateShip(ctx, { userId: 'u1', username: 'ana', day: null, update });
+  assert.equal(ship.look.hull, 'frigate');
 });

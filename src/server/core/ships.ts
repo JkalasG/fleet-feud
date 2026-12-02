@@ -1,11 +1,12 @@
 // Barco persistente de cada usuario: nombre, piezas, XP y racha. Vive entre batallas.
 import { GameError, type Ctx } from './context.ts';
+import { rankForXp } from '../../shared/progression.ts';
 import { keys } from './keys.ts';
 import {
   checkShipName,
   defaultShipName,
   DEFAULT_LOOK,
-  isBasicLook,
+  isLookUnlocked,
   MAX_SHIP_NAME,
   type ShipLook,
 } from '../../shared/ship.ts';
@@ -92,8 +93,8 @@ export const getOrCreateShip = async (
 export type ShipUpdate = { name: string; look: ShipLook };
 
 /**
- * Cambia el nombre y las piezas del barco. Solo se admiten piezas básicas hasta que
- * existan las desbloqueables por XP. Si el jugador está en una batalla, el nombre
+ * Cambia el nombre y las piezas del barco. Solo se admiten piezas que existen y que el
+ * rango del jugador ya desbloqueó. Si el jugador está en una batalla, el nombre
  * se actualiza también allí para que los demás lo vean ya.
  */
 export const updateShip = async (
@@ -102,7 +103,10 @@ export const updateShip = async (
 ): Promise<ShipRecord> => {
   const { userId, username, day } = input;
   const update = parseShipUpdate(input.update);
-  await getOrCreateShip(ctx, userId, username);
+  const current = await getOrCreateShip(ctx, userId, username);
+  if (!isLookUnlocked(update.look, rankForXp(current.xp).level)) {
+    throw new GameError('invalid', 'Pieza no disponible todavía');
+  }
   await ctx.store.hSet(keys.ship(userId), {
     name: update.name,
     hull: update.look.hull,
@@ -142,8 +146,5 @@ const parseShipUpdate = (raw: unknown): ShipUpdate => {
     sail: text(lookRaw.sail),
     flag: text(lookRaw.flag),
   };
-  if (!isBasicLook(look)) {
-    throw new GameError('invalid', 'Pieza no disponible todavía');
-  }
   return { name: checked.name, look };
 };
