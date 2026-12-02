@@ -191,3 +191,18 @@ test('al cerrar la batalla el jugador ve su tarjeta de resultados', async () => 
   assert.equal(state.result?.xp, 40); // participa + sobrevive; empate sin ganador
   assert.equal(state.me?.actionReady, false);
 });
+
+test('mi mar muestra a mis aliados pero nunca a los enemigos', async () => {
+  const ctx = await start();
+  await join(ctx, 'a1', 'A');
+  await join(ctx, 'a2', 'A');
+  await join(ctx, 'b1', 'B');
+  const state = await stateOf(ctx, 'a1');
+  const allies = state.mine!.allies;
+  assert.equal(allies.length, 1);
+  assert.deepEqual({ x: allies[0]!.x, y: allies[0]!.y }, await where(ctx, 'a2'));
+  assert.equal(allies[0]!.alive, true);
+  const enemy = await where(ctx, 'b1');
+  assert.ok(!allies.some((a) => a.x === enemy.x && a.y === enemy.y));
+  assert.ok(!JSON.stringify(state).includes('"u_b1"'));
+});

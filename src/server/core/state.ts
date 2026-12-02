@@ -16,6 +16,7 @@ import { parseShot } from './shoot.ts';
 import { getShip } from './ships.ts';
 import { parseScan } from './spy.ts';
 import type {
+  AllyView,
   BattleView,
   GameState,
   MeView,
@@ -101,6 +102,25 @@ const readScans = async (
   return { spotted, scanned };
 };
 
+/** Aliados de tu bando: posiciones de tu propio mar, nunca las del enemigo. */
+const readAllies = async (
+  ctx: Ctx,
+  day: string,
+  side: Side,
+  selfId: string
+): Promise<AllyView[]> => {
+  const [occupancy, sunk] = await Promise.all([
+    ctx.store.hGetAll(keys.occupancy(day, side)),
+    ctx.store.hGetAll(keys.sunk(day)),
+  ]);
+  const out: AllyView[] = [];
+  for (const [key, userId] of Object.entries(occupancy)) {
+    const cell = parseCellKey(key);
+    if (cell && userId !== selfId) out.push({ ...cell, alive: !(userId in sunk) });
+  }
+  return out;
+};
+
 const readSpottedAt = async (
   ctx: Ctx,
   day: string,
@@ -167,12 +187,13 @@ export const getGameState = async (
   }
 
   const target = otherSide(player.side);
-  const [me, ship, enemyShots, scans, myShots, result] = await Promise.all([
+  const [me, ship, enemyShots, scans, myShots, allies, result] = await Promise.all([
     meView(ctx, battle, player),
     getShip(ctx, userId),
     readShots(ctx, day, target),
     readScans(ctx, day, target),
     readShots(ctx, day, player.side),
+    readAllies(ctx, day, player.side, userId),
     getPlayerResult(ctx, day, userId),
   ]);
 
@@ -190,7 +211,7 @@ export const getGameState = async (
         }
       : null,
     enemy: { shots: enemyShots, spotted: scans.spotted, scanned: scans.scanned },
-    mine: { shots: myShots },
+    mine: { shots: myShots, allies },
     result,
   };
 };
