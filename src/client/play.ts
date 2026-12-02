@@ -2,6 +2,7 @@
 // El mar (3D o 2D) se crea una sola vez y se reutiliza para las dos pestañas.
 import { context, navigateTo } from '@devvit/web/client';
 import { errorText, move, shoot, spy } from './api.ts';
+import type { ActionApi, PracticeSession } from './practice.ts';
 import { el, formatClock, formatTimeLeft, toast } from './dom.ts';
 import { langButton, tr } from './i18n.ts';
 import { hint, showRules } from './hints.ts';
@@ -20,6 +21,12 @@ type PlayOptions = {
   onEdit: () => void;
   /** Pide el estado al servidor (por ejemplo, al terminar la cuenta atrás). */
   onRefresh: () => Promise<void>;
+  /** Acciones alternativas (modo práctica). Sin esto se usa el servidor. */
+  api?: ActionApi;
+  /** Presente solo en el modo práctica. */
+  practice?: { session: PracticeSession; onRestart: () => void; onExit: () => void };
+  /** Si se da, la pantalla de espera ofrece jugar la práctica. */
+  onPractice?: () => void;
 };
 
 export type Play = {
@@ -59,7 +66,8 @@ const modal = (...content: (HTMLElement | string)[]): HTMLElement => {
   return overlay;
 };
 
-export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions): Play => {
+export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice, onPractice }: PlayOptions): Play => {
+  const act: ActionApi = api ?? { shoot, spy, move };
   let state = initial;
   let offset = initial.now - Date.now();
   let tab: Tab = 'enemy';
@@ -148,9 +156,11 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       el('div', `score ${s.cls}`, `${s.symbol} ${s.name} ${s.percent}%`);
     const help = el('button', 'mode-toggle secondary', 'ⓘ');
     help.addEventListener('click', showRules);
-    const board = el('button', 'mode-toggle secondary', '🏆');
-    board.setAttribute('aria-label', tr('Leaderboard', 'Clasificación'));
-    board.addEventListener('click', () => showLeaderboard(state));
+    const board = practice
+      ? el('button', 'mode-toggle secondary', '✕')
+      : el('button', 'mode-toggle secondary', '🏆');
+    board.setAttribute('aria-label', practice ? tr('Leave practice', 'Salir de la práctica') : tr('Leaderboard', 'Clasificación'));
+    board.addEventListener('click', () => (practice ? practice.onExit() : showLeaderboard(state)));
     const toggle = el('button', 'mode-toggle secondary', sea.mode() === '3d' ? '2D' : '3D');
     toggle.addEventListener('click', async () => {
       await sea.setMode(sea.mode() === '3d' ? '2d' : '3d');
@@ -163,7 +173,11 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         el(
           'span',
           'meta',
-          open ? tr(`${formatTimeLeft(battle.endsAt - now())} left`, `quedan ${formatTimeLeft(battle.endsAt - now())}`) : tr('closed', 'cerrada')
+          practice
+            ? tr('👻 PRACTICE · no XP', '👻 PRÁCTICA · sin XP')
+            : open
+              ? tr(`${formatTimeLeft(battle.endsAt - now())} left`, `quedan ${formatTimeLeft(battle.endsAt - now())}`)
+              : tr('closed', 'cerrada')
         ),
         me && !me.alive ? el('span', 'pill', tr('🕵️ SPY', '🕵️ ESPÍA')) : '',
         toggle,
@@ -205,7 +219,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     const { me, battle } = state;
     if (battle.status === 'closed' || !me) {
       const results = el('button', 'fire', tr('🏆 See results', '🏆 Ver resultados'));
-      results.addEventListener('click', () => showResults(state));
+      results.addEventListener('click', openResults);
       panel.replaceChildren(results);
       return;
     }
@@ -223,7 +237,13 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
           toast(url || tr('Copy the link from the address bar', 'Copia el enlace de la barra de direcciones'));
         }
       });
-      panel.replaceChildren(el('p', 'status', tr('Waiting for the other side… Invite a friend!', 'Esperando al otro bando… ¡Invita a un amigo!')), share);
+      const solo = el('button', 'fire spy', tr('👻 Play solo (practice)', '👻 Jugar solo (práctica)'));
+      solo.addEventListener('click', () => onPractice?.());
+      panel.replaceChildren(
+        el('p', 'status', tr('Waiting for the other side… Invite a friend!', 'Esperando al otro bando… ¡Invita a un amigo!')),
+        share,
+        ...(onPractice ? [solo] : [])
+      );
       return;
     }
     const spying = !me.alive;
@@ -294,7 +314,9 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         'ship-card',
         el('strong', '', `⚓ ${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level}`),
         el('span', danger ? 'danger' : '', condition),
-        el('span', '', tr(`Moves left today: ${me.canMove ? 1 : 0} · Sunk: ${me.sinks + me.spySinks}`, `Movimientos hoy: ${me.canMove ? 1 : 0} · Hundidos: ${me.sinks + me.spySinks}`)),
+        el('span', '', practice
+            ? tr(`Unlimited moves · Sunk: ${me.sinks + me.spySinks}`, `Movimientos ilimitados · Hundidos: ${me.sinks + me.spySinks}`)
+            : tr(`Moves left today: ${me.canMove ? 1 : 0} · Sunk: ${me.sinks + me.spySinks}`, `Movimientos hoy: ${me.canMove ? 1 : 0} · Hundidos: ${me.sinks + me.spySinks}`)),
         el('div', 'row', moveButton, edit)
       )
     );
@@ -338,10 +360,53 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
 
   // ---- Acciones ----
   const apply = (next: GameState): void => {
+    const wasAlive = state.me?.alive;
     offset = next.now - Date.now();
     state = next;
+    if (wasAlive && next.me && !next.me.alive && next.battle.status === 'open') {
+      selected = null;
+      moveMode = false;
+      setTimeout(sunkModal, 400);
+    }
     onState(next);
     render();
+  };
+
+  const sunkModal = (): void => {
+    modal(el('h3', '', tr('💀 Your ship was sunk', '💀 Tu barco fue hundido')), el('p', '', SPY_TEXT()));
+  };
+
+  // Resultados: los reales, o el resumen de la práctica.
+  const openResults = (): void => {
+    if (!practice) {
+      showResults(state);
+      return;
+    }
+    const summary = practice.session.summary();
+    const won = summary.outcome === 'A';
+    const again = el('button', 'fire a', tr('🔁 Play again', '🔁 Jugar otra vez'));
+    const back = el('button', 'secondary', tr('Back to the battle', 'Volver a la batalla'));
+    const card = el(
+      'div',
+      'modal-card results',
+      el('h2', '', won ? tr('🏆 VICTORY!', '🏆 ¡VICTORIA!') : tr('⚓ DEFEAT', '⚓ DERROTA')),
+      el('p', 'hint', tr('Practice only: no XP, rank or ranking.', 'Solo práctica: sin XP, rango ni clasificación.')),
+      el('div', 'stat', el('span', '', tr('💥 Ghosts you sank', '💥 Fantasmas que hundiste')), el('strong', '', String(summary.yourSinks))),
+      el('div', 'stat', el('span', '', tr('🤝 Sunk by your allies', '🤝 Hundidos por tus aliados')), el('strong', '', String(summary.teamSinks))),
+      el('div', 'stat', el('span', '', tr('⚓ Your fleet lost', '⚓ Barcos perdidos')), el('strong', '', `${summary.mineSunk}/5`)),
+      again,
+      back
+    );
+    const overlay = el('div', 'modal', card);
+    again.addEventListener('click', () => {
+      overlay.remove();
+      practice.onRestart();
+    });
+    back.addEventListener('click', () => {
+      overlay.remove();
+      practice.onExit();
+    });
+    document.body.append(overlay);
   };
 
   const showSunk = (username: string, shipName: string): void => {
@@ -349,6 +414,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     brag.addEventListener('click', () => {
       if (context.postId) navigateTo(`https://www.reddit.com/comments/${context.postId.replace('t3_', '')}`);
     });
+    if (practice) {
+      modal(el('h3', '', tr('💥 Direct hit!', '💥 ¡Impacto directo!')), el('p', '', tr(`You sank the ghost ${shipName}!`, `¡Hundiste al fantasma ${shipName}!`)));
+      return;
+    }
     modal(el('h3', '', tr('💥 Direct hit!', '💥 ¡Impacto directo!')), el('p', '', tr(`You sank the ${shipName} of u/${username}!`, `¡Hundiste el ${shipName} de u/${username}!`)), brag);
   };
 
@@ -360,21 +429,21 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     renderPanel();
     try {
       if (me.alive) {
-        const response = await shoot(cell);
+        const response = await act.shoot(cell);
         await sea.play({ kind: 'shot', cells: response.cells });
         selected = null;
         apply(response.state);
         if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
-        hint('after-shot', tr('Check back in an hour for your next shot ⏱', 'Vuelve en una hora para tu próximo disparo ⏱'));
+        if (!practice) hint('after-shot', tr('Check back in an hour for your next shot ⏱', 'Vuelve en una hora para tu próximo disparo ⏱'));
         const first = response.sunk[0];
         if (first) showSunk(first.username, first.shipName);
         else {
           const hits = response.cells.filter((c) => c.result === 'hit').length;
           toast(hits > 0 ? tr(`💥 ${hits} hit${hits > 1 ? 's' : ''}`, `💥 ${hits} impacto${hits > 1 ? 's' : ''}`) : tr(`💧 Miss at ${cellLabel(cell)}`, `💧 Agua en ${cellLabel(cell)}`));
         }
-        if (response.battleOver) setTimeout(() => showResults(state), 800);
+        if (response.battleOver) setTimeout(openResults, 800);
       } else {
-        const response = await spy(cell);
+        const response = await act.spy(cell);
         await sea.play({ kind: 'scan', cells: areaCells(cell, me.spyShape, sizes().enemy) });
         selected = null;
         apply(response.state);
@@ -409,7 +478,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     busy = true;
     renderPanel();
     try {
-      const response = await move(to);
+      const response = await act.move(to);
       await sea.play({ kind: 'move', from: response.from, to: response.to });
       moveMode = false;
       selected = null;
@@ -482,7 +551,12 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
 
   render();
   if (initial.me?.alive && initial.battle.status === 'open') {
-    hint('aim', tr('Tap a square to aim. You get 1 shot every hour.', 'Toca una casilla para apuntar. Tienes 1 disparo cada hora.'));
+    hint(
+      practice ? 'practice-aim' : 'aim',
+      practice
+        ? tr('Practice: every time you act, the ghosts answer. Sink all 5 enemy ghosts!', 'Práctica: cada vez que actúas, los fantasmas responden. ¡Hunde a los 5 fantasmas enemigos!')
+        : tr('Tap a square to aim. You get 1 shot every hour.', 'Toca una casilla para apuntar. Tienes 1 disparo cada hora.')
+    );
   }
   if (initial.me && !initial.me.alive && seenOnce(`spy-${initial.battle.day}`)) {
     hint('spy', tr('Scan an area to reveal enemy ships to your team.', 'Escanea una zona para mostrar los barcos enemigos a tu equipo.'));

@@ -5,6 +5,7 @@ import { el, toast } from './dom.ts';
 import { onLangChange, tr } from './i18n.ts';
 import { createPlay, type Play } from './play.ts';
 import { renderPoll } from './poll.ts';
+import { startPractice, type PracticeSession } from './practice.ts';
 import { renderShipyard } from './shipyard.ts';
 import { DEFAULT_LOOK } from '../shared/ship.ts';
 import type { GameState } from '../shared/protocol.ts';
@@ -16,6 +17,8 @@ const POLL_MS = 20000;
 let state: GameState | null = null;
 let play: Play | null = null;
 let overlay: HTMLElement | null = null;
+// Modo práctica: mientras está activo, los datos del servidor no sustituyen la pantalla.
+let session: PracticeSession | null = null;
 
 const flag = (name: string): boolean => {
   try {
@@ -105,8 +108,37 @@ const onJoin = async (side: Side): Promise<void> => {
   }
 };
 
+const mountPractice = (): void => {
+  if (!session) return;
+  play?.dispose();
+  const current = session;
+  play = createPlay({
+    initial: current.state(),
+    onState: () => undefined,
+    onEdit: openShipyard,
+    onRefresh: async () => undefined,
+    api: current.api,
+    practice: { session: current, onRestart: beginPractice, onExit: exitPractice },
+  });
+  show(play.element);
+};
+
+function beginPractice(): void {
+  closeOverlay();
+  session = startPractice(state?.ship ?? null);
+  mountPractice();
+}
+
+function exitPractice(): void {
+  session = null;
+  play?.dispose();
+  play = null;
+  apply(state);
+}
+
 function apply(next: GameState | null): void {
   state = next;
+  if (session) return;
   if (!next) {
     play?.dispose();
     play = null;
@@ -124,6 +156,7 @@ function apply(next: GameState | null): void {
         },
         onEdit: openShipyard,
         onRefresh: refresh,
+        onPractice: beginPractice,
       });
       show(play.element);
     }
@@ -131,7 +164,7 @@ function apply(next: GameState | null): void {
   }
   play?.dispose();
   play = null;
-  show(renderPoll({ state: next, onJoin, canPlay: Boolean(context.userId) }));
+  show(renderPoll({ state: next, onJoin, canPlay: Boolean(context.userId), onPractice: beginPractice }));
 }
 
 // Con la red caída se reintenta con espera creciente (1, 2, 4… hasta 30 s). Pedir el estado no cambia nada.
@@ -163,6 +196,10 @@ document.addEventListener('visibilitychange', () => {
 // Al cambiar de idioma se reconstruye la pantalla actual con el mismo estado.
 onLangChange(() => {
   closeOverlay();
+  if (session) {
+    mountPractice();
+    return;
+  }
   play?.dispose();
   play = null;
   apply(state);

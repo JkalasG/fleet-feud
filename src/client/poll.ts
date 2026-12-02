@@ -10,9 +10,11 @@ type PollOptions = {
   onJoin: (side: Side) => Promise<void>;
   /** Falso si no hay sesión de Reddit: se ve la encuesta, pero no se puede jugar. */
   canPlay: boolean;
+  /** Abre el modo práctica contra fantasmas. */
+  onPractice: () => void;
 };
 
-export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement => {
+export const renderPoll = ({ state, onJoin, canPlay, onPractice }: PollOptions): HTMLElement => {
   const { battle, now } = state;
   let selected: Side | null = null;
 
@@ -66,6 +68,9 @@ export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement
     }
   });
 
+  const solo = el('button', 'secondary', tr('👻 Practice solo vs ghosts', '👻 Practicar solo contra fantasmas'));
+  solo.addEventListener('click', onPractice);
+
   return el(
     'section',
     'poll',
@@ -86,6 +91,7 @@ export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement
       canPlay
         ? tr("Your ship joins the side you pick. You can't switch today.", 'Tu barco se une al bando que elijas. Hoy no puedes cambiar.')
         : tr('Log in to Reddit to play', 'Inicia sesión en Reddit para jugar')
-    )
+    ),
+    solo
   );
 };
