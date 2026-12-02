@@ -73,3 +73,8 @@ body {
   width: 100%;
   max-width: 420px;
 }
+
+.note {
+  font-size: 16px;
+  font-weight: 800;
+}
