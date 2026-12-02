@@ -1,7 +1,7 @@
 // Pantallas 3 y 4: batalla en el mar enemigo y "Mi mar" (con mover el barco), más el modo espía.
 // El mar (3D o 2D) se crea una sola vez y se reutiliza para las dos pestañas.
 import { context, navigateTo } from '@devvit/web/client';
-import { move, shoot, spy } from './api.ts';
+import { errorText, move, shoot, spy } from './api.ts';
 import { el, formatClock, formatTimeLeft, toast } from './dom.ts';
 import { hint, showRules } from './hints.ts';
 import { showLeaderboard } from './leaderboard.ts';
@@ -197,6 +197,23 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       panel.replaceChildren(results);
       return;
     }
+    const rivals = me.side === 'A' ? battle.countB : battle.countA;
+    if (rivals === 0) {
+      const share = el('button', 'secondary', '🔗 Share this post');
+      share.addEventListener('click', async () => {
+        const url = context.postId
+          ? `https://www.reddit.com/comments/${context.postId.replace('t3_', '')}`
+          : window.location.href;
+        try {
+          await navigator.clipboard.writeText(url);
+          toast('Link copied! Invite a friend 🚢');
+        } catch {
+          toast(url);
+        }
+      });
+      panel.replaceChildren(el('p', 'status', 'Waiting for the other side… Invite a friend!'), share);
+      return;
+    }
     const spying = !me.alive;
     const shape = spying ? me.spyShape : me.shotShape;
     const cells = selected ? areaCells(selected, shape, sizes().enemy).length : 0;
@@ -355,7 +372,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         );
       }
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Something went wrong');
+      toast(errorText(error));
       selected = null;
       await onRefresh();
     } finally {
@@ -386,7 +403,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       apply(response.state);
       toast(`Moved to ${cellLabel(response.to)}. Enemy intel on ${cellLabel(response.from)} is now useless 😏`);
     } catch (error) {
-      toast(error instanceof Error ? error.message : 'Something went wrong');
+      toast(errorText(error));
       await onRefresh();
     } finally {
       busy = false;
