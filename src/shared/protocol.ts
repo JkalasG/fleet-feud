@@ -1,0 +1,144 @@
+// Contrato entre cliente y servidor: lo que el servidor envía y lo que el cliente puede pedir.
+// Solo tipos, así que lo pueden importar ambos lados.
+import type { Cell, ShapeName } from './sea';
+import type { ShipLook } from './ship';
+import type { Outcome, Side } from './victory';
+
+export type BattleView = {
+  day: string;
+  question: string;
+  optionA: string;
+  optionB: string;
+  emojiA: string;
+  emojiB: string;
+  status: 'open' | 'closed';
+  /** Momento (ms) en que termina la batalla. */
+  endsAt: number;
+  countA: number;
+  countB: number;
+  sizeA: number;
+  sizeB: number;
+  /** % de la flota rival hundido por cada bando (0–100). */
+  percentA: number;
+  percentB: number;
+  winner: Outcome | '';
+};
+
+export type ShotView = Cell & {
+  result: 'water' | 'hit';
+  by: string;
+  at: number;
+  /** Solo en impactos. */
+  ship?: { username: string; name: string };
+};
+
+export type SpottedView = Cell & {
+  at: number;
+  ship: { username: string; name: string };
+};
+
+export type ScannedView = Cell & { at: number };
+
+export type MeView = {
+  side: Side;
+  username: string;
+  shipName: string;
+  cell: Cell;
+  alive: boolean;
+  /** Disparo (si estás a flote) o revelación (si estás hundido) disponible esta hora. */
+  actionReady: boolean;
+  nextActionAt: number;
+  canMove: boolean;
+  /** Aviso "¡Te han localizado!": cuándo te revelaron, o null. */
+  spottedAt: number | null;
+  sinks: number;
+  spySinks: number;
+  /** Área de cada disparo y de cada revelación según el bonus vigente. */
+  shotShape: ShapeName;
+  spyShape: ShapeName;
+  bonusRatio: number;
+};
+
+export type ShipView = {
+  name: string;
+  look: ShipLook;
+  xp: number;
+  streak: number;
+  played: number;
+  wins: number;
+};
+
+export type PlayerResult = {
+  side: Side;
+  won: boolean;
+  sinks: number;
+  spySinks: number;
+  survived: boolean;
+  xp: number;
+  streak: number;
+  totalXp: number;
+  level: number;
+  rank: string;
+  leveledUp: boolean;
+};
+
+export type GameState = {
+  now: number;
+  battle: BattleView;
+  me: MeView | null;
+  ship: ShipView | null;
+  /** Mar enemigo: lo que tu equipo ha disparado y revelado. */
+  enemy: {
+    shots: ShotView[];
+    spotted: SpottedView[];
+    scanned: ScannedView[];
+  } | null;
+  /** Tu mar: los disparos que has recibido. */
+  mine: { shots: ShotView[] } | null;
+  result: PlayerResult | null;
+};
+
+// ---- Peticiones ----
+
+export type JoinRequest = { side: Side };
+export type CellRequest = { x: number; y: number };
+
+// ---- Respuestas ----
+
+export type ApiError = {
+  status: 'error';
+  code: string;
+  message: string;
+  /** Si el error es de tiempo, cuándo se recarga la acción. */
+  nextActionAt?: number;
+};
+
+export type StateResponse = { type: 'state'; state: GameState | null };
+export type JoinResponse = { type: 'join'; alreadyJoined: boolean; state: GameState };
+
+export type ShootResponse = {
+  type: 'shoot';
+  cells: { x: number; y: number; result: 'water' | 'hit' }[];
+  skipped: number;
+  /** Barcos hundidos con este disparo, para el anuncio "Hundiste el HMS Pepinillo de u/...". */
+  sunk: { username: string; shipName: string; x: number; y: number }[];
+  nextActionAt: number;
+  /** Si este disparo ganó la batalla, el ganador. */
+  battleOver: Outcome | null;
+  state: GameState;
+};
+
+export type SpyResponse = {
+  type: 'spy';
+  scanned: number;
+  spotted: { username: string; shipName: string; x: number; y: number; at: number }[];
+  nextActionAt: number;
+  state: GameState;
+};
+
+export type MoveResponse = {
+  type: 'move';
+  from: Cell;
+  to: Cell;
+  state: GameState;
+};

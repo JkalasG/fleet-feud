@@ -8,82 +8,23 @@ import {
   scoreFor,
   type BattleRecord,
 } from './battle.ts';
-import { getPlayerResult, type PlayerResult } from './close.ts';
+import { getPlayerResult } from './close.ts';
 import { endOfDay, type Ctx, nextSlotAt } from './context.ts';
 import { getPlayer, type PlayerRecord } from './join.ts';
 import { keys } from './keys.ts';
 import { parseShot } from './shoot.ts';
-import { getShip, type ShipRecord } from './ships.ts';
+import { getShip } from './ships.ts';
 import { parseScan } from './spy.ts';
-import type { ShapeName } from '../../shared/sea.ts';
-import { parseCellKey, type Cell } from '../../shared/sea.ts';
-import { otherSide, sunkFraction, type Outcome, type Side } from '../../shared/victory.ts';
-
-export type BattleView = {
-  day: string;
-  question: string;
-  optionA: string;
-  optionB: string;
-  emojiA: string;
-  emojiB: string;
-  status: 'open' | 'closed';
-  endsAt: number;
-  countA: number;
-  countB: number;
-  sizeA: number;
-  sizeB: number;
-  /** % de la flota rival hundido por cada bando (0–100). */
-  percentA: number;
-  percentB: number;
-  winner: Outcome | '';
-};
-
-export type ShotView = Cell & {
-  result: 'water' | 'hit';
-  by: string;
-  at: number;
-  /** Solo en impactos. */
-  ship?: { username: string; name: string };
-};
-
-export type SpottedView = Cell & {
-  at: number;
-  ship: { username: string; name: string };
-};
-
-export type ScannedView = Cell & { at: number };
-
-export type MeView = {
-  side: Side;
-  username: string;
-  shipName: string;
-  cell: Cell;
-  alive: boolean;
-  /** Disparo (si estás a flote) o revelación (si estás hundido) disponible esta hora. */
-  actionReady: boolean;
-  nextActionAt: number;
-  canMove: boolean;
-  /** Aviso "¡Te han localizado!": cuándo te revelaron, o null. */
-  spottedAt: number | null;
-  sinks: number;
-  spySinks: number;
-  /** Área de cada disparo y de cada revelación según el bonus vigente. */
-  shotShape: ShapeName;
-  spyShape: ShapeName;
-  bonusRatio: number;
-};
-
-export type GameState = {
-  now: number;
-  battle: BattleView;
-  me: MeView | null;
-  ship: ShipRecord | null;
-  /** Mar enemigo: lo que tu equipo ha disparado y revelado. */
-  enemy: { shots: ShotView[]; spotted: SpottedView[]; scanned: ScannedView[] } | null;
-  /** Tu mar: los disparos que has recibido. */
-  mine: { shots: ShotView[] } | null;
-  result: PlayerResult | null;
-};
+import type {
+  BattleView,
+  GameState,
+  MeView,
+  ScannedView,
+  ShotView,
+  SpottedView,
+} from '../../shared/protocol.ts';
+import { parseCellKey } from '../../shared/sea.ts';
+import { otherSide, sunkFraction, type Side } from '../../shared/victory.ts';
 
 const percent = (fraction: number): number =>
   Math.round(fraction * 1000) / 10;
@@ -238,7 +179,16 @@ export const getGameState = async (
   return {
     ...base,
     me,
-    ship,
+    ship: ship
+      ? {
+          name: ship.name,
+          look: ship.look,
+          xp: ship.xp,
+          streak: ship.streak,
+          played: ship.played,
+          wins: ship.wins,
+        }
+      : null,
     enemy: { shots: enemyShots, spotted: scans.spotted, scanned: scans.scanned },
     mine: { shots: myShots },
     result,

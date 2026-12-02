@@ -5,26 +5,14 @@ import { getPlayer, isSide } from './join.ts';
 import { keys } from './keys.ts';
 import { getShip } from './ships.ts';
 import { nextStreak, rankForXp, xpForDay } from '../../shared/progression.ts';
+import type { PlayerResult } from '../../shared/protocol.ts';
 import {
   decideOutcome,
   sunkFraction,
   type Outcome,
-  type Side,
 } from '../../shared/victory.ts';
 
-export type PlayerResult = {
-  side: Side;
-  won: boolean;
-  sinks: number;
-  spySinks: number;
-  survived: boolean;
-  xp: number;
-  streak: number;
-  totalXp: number;
-  level: number;
-  rank: string;
-  leveledUp: boolean;
-};
+export type { PlayerResult };
 
 export type BoardEntry = { userId: string; username: string; score: number };
 
