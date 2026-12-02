@@ -70,6 +70,8 @@ export const SHIP_COLORS: Record<string, string> = {
   yellow: '#ffd23f',
   purple: '#9b5de5',
   orange: '#fb8500',
+  teal: '#14b8a6',
+  gold: '#f5c542',
 };
 
 export const SIDE_COLORS: Record<Side, string> = { A: '#ff6b4a', B: '#2ec4b6' };
