@@ -14,6 +14,8 @@ export const keys = {
   creating: (day: string) => `ff:creating:${day}`,
   /** Usuarios excluidos del juego por moderadores. */
   banned: 'ff:banned',
+  /** Preguntas añadidas por moderadores: id → encuesta en JSON. */
+  extraPolls: 'ff:extra-polls',
 
   battle: (day: string) => `ff:b:${day}`,
   /** userId → bando elegido. */
