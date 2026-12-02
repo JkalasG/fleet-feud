@@ -3,8 +3,8 @@ import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
 
-const MIN_CELL = 28;
-const MAX_CELL = 44;
+const MIN_CELL = 18;
+const MAX_CELL = 56;
 
 const COLORS = {
   sea: '#13315c',
@@ -20,8 +20,9 @@ const COLORS = {
   alert: '#e63946',
 };
 
-const cellPixels = (size: number): number => {
-  const fit = Math.floor((window.innerWidth - 28) / size);
+// La casilla se ajusta al espacio libre (ancho y alto), así el mar siempre se ve entero.
+const cellPixels = (size: number, width: number, height: number): number => {
+  const fit = Math.floor(Math.min(width, height) / size);
   return Math.min(MAX_CELL, Math.max(MIN_CELL, fit));
 };
 
@@ -70,7 +71,7 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
   const paint = (): void => {
     const data = current;
     if (!data || !context) return;
-    px = cellPixels(data.size);
+    px = cellPixels(data.size, wrap.clientWidth - 8, wrap.clientHeight - 8);
     const side = px * data.size;
     const ratio = window.devicePixelRatio || 1;
     canvas.width = side * ratio;
@@ -131,6 +132,9 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
     }
   };
 
+  const observer = new ResizeObserver(() => paint());
+  observer.observe(wrap);
+
   const draw = (data: BoardData): void => {
     current = data;
     paint();
@@ -153,6 +157,7 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
 
   const dispose = (): void => {
     canvas.removeEventListener('click', onClick);
+    observer.disconnect();
     if (timer) clearTimeout(timer);
   };
 
