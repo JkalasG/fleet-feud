@@ -4,6 +4,8 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
+  // Los tests se ejecutan con node --test y no entran en los proyectos de tsconfig.
+  { ignores: ['**/*.test.ts'] },
   tseslint.configs.recommended,
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
