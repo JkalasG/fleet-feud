@@ -1,0 +1,76 @@
+/* Estilos comunes de Fleet Feud (paleta y componentes base de Fleet_Feud_Interfaz.md). */
+:root {
+  --sea-deep: #0b2545;
+  --sea: #13315c;
+  --sea-light: #8da9c4;
+  --side-a: #ff6b4a;
+  --side-b: #2ec4b6;
+  --fire: #ffc93c;
+  --foam: #f1f5f9;
+  --alert: #e63946;
+  --spy: #9b5de5;
+  --text: #ffffff;
+  --text-dim: #b8c4d6;
+  --panel: rgba(11, 37, 69, 0.85);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+}
+
+html,
+body {
+  height: 100%;
+  background: var(--sea-deep);
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  min-height: 52px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sea-light);
+  color: var(--sea-deep);
+  font-size: 18px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.secondary {
+  background: transparent;
+  border: 2px solid var(--sea-light);
+  color: var(--text);
+}
+
+.pill {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.toast {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--sea-light);
+  font-size: 15px;
+  z-index: 10;
+}
