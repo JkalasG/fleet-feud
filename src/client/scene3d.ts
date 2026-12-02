@@ -38,7 +38,7 @@ import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
 
-const TILT = (55 * Math.PI) / 180;
+const TILT = (46 * Math.PI) / 180;
 const MAX_PARTICLES = 200;
 const SLOW_FPS = 15;
 const DEGRADE_AFTER_MS = 3000;
@@ -106,18 +106,18 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     return flatGeometry;
   };
   const hullShape = new Shape();
-  hullShape.moveTo(-0.15, -0.38);
-  hullShape.lineTo(0.15, -0.38);
-  hullShape.quadraticCurveTo(0.22, 0.08, 0, 0.5);
-  hullShape.quadraticCurveTo(-0.22, 0.08, -0.15, -0.38);
+  hullShape.moveTo(-0.22, -0.38);
+  hullShape.lineTo(0.22, -0.38);
+  hullShape.quadraticCurveTo(0.32, 0.08, 0, 0.52);
+  hullShape.quadraticCurveTo(-0.32, 0.08, -0.22, -0.38);
   const hullBody = new ExtrudeGeometry(hullShape, { depth: 0.2, bevelEnabled: false });
   hullBody.rotateX(Math.PI / 2);
   hullBody.translate(0, 0.28, 0);
-  const cabin = new BoxGeometry(0.22, 0.13, 0.17);
+  const cabin = new BoxGeometry(0.3, 0.16, 0.2);
   cabin.translate(0, 0.35, -0.24);
-  const mast = new BoxGeometry(0.035, 0.7, 0.035);
-  mast.translate(0, 0.6, 0.08);
-  const stripe = new BoxGeometry(0.3, 0.025, 0.7);
+  const mast = new BoxGeometry(0.045, 0.9, 0.045);
+  mast.translate(0, 0.7, 0.08);
+  const stripe = new BoxGeometry(0.44, 0.025, 0.72);
   stripe.translate(0, 0.285, 0);
   const merged = mergeGeometries([
     part(hullBody, [1, 1, 1]),
@@ -128,16 +128,16 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const hullGeometry = track(merged ?? new BoxGeometry(0.34, 0.16, 0.8));
   const sailShape = new Shape();
   sailShape.moveTo(0, 0);
-  sailShape.quadraticCurveTo(0.3, 0.2, 0.02, 0.6);
-  sailShape.lineTo(0, 0.6);
+  sailShape.quadraticCurveTo(0.4, 0.25, 0.02, 0.75);
+  sailShape.lineTo(0, 0.75);
   sailShape.lineTo(0, 0);
   const sailBase = new ExtrudeGeometry(sailShape, { depth: 0.015, bevelEnabled: false });
   sailBase.rotateY(Math.PI / 2);
   sailBase.translate(0, 0.34, 0.11);
   const sailGeometry = track(part(sailBase, [1, 1, 1]));
-  const dropGeometry = track(new CylinderGeometry(0.13, 0.13, 0.04, 10));
-  const flameGeometry = track(new ConeGeometry(0.17, 0.42, 6));
-  flameGeometry.translate(0, 0.45, 0);
+  const dropGeometry = track(new CylinderGeometry(0.2, 0.2, 0.05, 14));
+  const flameGeometry = track(new ConeGeometry(0.27, 0.75, 8));
+  flameGeometry.translate(0, 0.62, 0);
   const waterMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
   const foamMaterial = track(new MeshBasicMaterial({ color: 0xcdeee6 }));
   const gridMaterial = track(
@@ -227,7 +227,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
 
     const cap = next * next + 4;
     layers = {
-      fog: makeLayer(tileGeometry, flat(0xb8e6df, 0.45), cap),
+      fog: makeLayer(tileGeometry, flat(0x9fd8cf, 0.28), cap),
       scan: makeLayer(tileGeometry, flat(0xb794f6, 0.3), cap),
       dim: makeLayer(tileGeometry, flat(0x000000, 0.55), cap),
       preview: makeLayer(tileGeometry, flat(0xffffff, 0.35), cap),
@@ -253,7 +253,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   ring.position.y = 0.07;
   ring.visible = false;
   scene.add(ring);
-  const projectile = new Mesh(track(new SphereGeometry(0.16, 8, 6)), flat(0xffd23f));
+  const projectile = new Mesh(track(new SphereGeometry(0.28, 10, 8)), flat(0xffd23f));
   projectile.visible = false;
   scene.add(projectile);
 
@@ -262,7 +262,17 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const particleGeometry = track(new BufferGeometry());
   particleGeometry.setAttribute('position', particlePositions);
   for (let i = 0; i < MAX_PARTICLES; i += 1) particlePositions.setY(i, -10);
-  const particleMaterial = track(new PointsMaterial({ color: 0xffffff, size: 0.18, transparent: true }));
+  const particleMaterial = track(new PointsMaterial({ color: 0xffffff, size: 0.34, transparent: true }));
+  const shockMaterial = track(new MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false }));
+  const shock = new Mesh(track(new RingGeometry(0.55, 0.75, 40)), shockMaterial);
+  shock.rotation.x = -Math.PI / 2;
+  shock.visible = false;
+  scene.add(shock);
+  const fireMaterial = track(new MeshBasicMaterial({ color: 0xff8a3d, transparent: true, opacity: 0, depthWrite: false }));
+  const fireball = new Mesh(track(new SphereGeometry(0.5, 12, 10)), fireMaterial);
+  fireball.visible = false;
+  scene.add(fireball);
+  let impact: { at: Vector3; start: number; hit: boolean } | null = null;
   const particles = new Points(particleGeometry, particleMaterial);
   particles.frustumCulled = false;
   scene.add(particles);
@@ -350,9 +360,15 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     requestLoop();
   };
 
+  let needFit = true;
   const fitView = (): void => {
+    needFit = false;
     target.set(size / 2, 0, size / 2);
-    distance = Math.min(size * 1.5 + 6, Math.max(size * 0.9, 10));
+    // Distancia para que quepa todo el mar según el ancho disponible (aspecto de la pantalla).
+    const half = Math.tan((camera.fov * Math.PI) / 360);
+    const byWidth = (size * 0.54) / (half * Math.max(0.5, camera.aspect));
+    const byDepth = (size * 0.6 * Math.sin(TILT)) / half + 2;
+    distance = Math.max(8, Math.max(byWidth, byDepth));
     placeCamera();
   };
 
@@ -443,6 +459,29 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   canvas.addEventListener('wheel', onWheel, { passive: false });
   minimap.addEventListener('pointerdown', onMinimap);
 
+  // Controles táctiles de la cámara: acercar, alejar y encuadrar todo el mar.
+  const control = (label: string, name: string, action: () => void): HTMLButtonElement => {
+    const button = el('button', 'secondary', label);
+    button.setAttribute('aria-label', name);
+    button.addEventListener('click', action);
+    return button;
+  };
+  wrap.append(
+    el(
+      'div',
+      'sea-controls',
+      control('＋', 'Zoom in', () => {
+        distance *= 0.75;
+        placeCamera();
+      }),
+      control('－', 'Zoom out', () => {
+        distance /= 0.75;
+        placeCamera();
+      }),
+      control('⌖', 'Fit view', fitView)
+    )
+  );
+
   // ---- Dibujo de los datos ----
   const dummy = new Object3D();
   const tint = new Color();
@@ -484,6 +523,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     data = next;
     if (next.size !== size || !layers) {
       buildSea(next.size);
+      needFit = true;
       fitView();
     }
     if (!layers) return;
@@ -510,17 +550,17 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       ships.push({
         cell: ally,
         color: ally.alive ? SIDE_COLORS[next.side] : '#555555',
-        scale: 0.85,
+        scale: 1.3,
         sunk: !ally.alive,
       });
     }
-    for (const cell of next.spotted) ships.push({ cell, color: '#b794f6', scale: 1, sunk: false });
-    for (const cell of next.hits) ships.push({ cell, color: '#3d3d3d', scale: 0.9, sunk: true });
+    for (const cell of next.spotted) ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false });
+    for (const cell of next.hits) ships.push({ cell, color: '#3d3d3d', scale: 1.35, sunk: true });
     if (next.mine) {
       ships.push({
         cell: moving ? moving.from : next.mine,
         color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
-        scale: 1.25,
+        scale: 1.7,
         sunk: false,
       });
     }
@@ -573,8 +613,6 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       });
     }
 
-    // Con la calidad rebajada se omiten las animaciones.
-    if (quality >= 1) return Promise.resolve();
     if (effect.kind === 'scan') {
       const area = effect.cells;
       return new Promise((resolve) => {
@@ -598,6 +636,13 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     }
 
     const cells = effect.cells;
+    // La cámara se acerca a la zona del disparo para que se vea bien.
+    const focus = cells[0];
+    if (focus) {
+      target.set(focus.x + 0.5, 0, focus.y + 0.5);
+      distance = Math.min(distance, 9);
+      placeCamera();
+    }
     return new Promise((resolve) => {
       const flight = 800;
       const stagger = 40;
@@ -617,11 +662,13 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
             } else if (t >= 1 && !exploded.has(index)) {
               exploded.add(index);
               particleMaterial.color.set(cell.result === 'hit' ? 0xffd23f : 0xe9f7f2);
-              burst(centerOf(cell), cell.result === 'hit' ? 18 : 10, cell.result === 'hit' ? 4 : 3);
+              burst(centerOf(cell), cell.result === 'hit' ? 40 : 20, cell.result === 'hit' ? 5 : 3.5);
+              impact = { at: centerOf(cell), start: now, hit: cell.result === 'hit' };
+              shockMaterial.color.set(cell.result === 'hit' ? 0xffd23f : 0xe9f7f2);
             }
           });
           if (!flying) projectile.visible = false;
-          if (elapsed < flight + cells.length * stagger + 400) return true;
+          if (elapsed < flight + cells.length * stagger + 700) return true;
           projectile.visible = false;
           resolve();
           return false;
@@ -641,7 +688,8 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     canvas.style.height = '100%';
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    placeCamera();
+    if (needFit) fitView();
+    else placeCamera();
   };
 
   const hasLiveParticles = (): boolean => life.some((value) => value > 0);
@@ -667,7 +715,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     if (disposed || document.visibilityState === 'hidden') return;
 
     // En reposo solo se mueven las olas: basta con ~20 fps.
-    const idle = anims.length === 0 && !hasLiveParticles();
+    const idle = anims.length === 0 && !impact && !hasLiveParticles();
     if (idle && now - lastRender < 48) {
       if (quality === 0) requestLoop();
       return;
@@ -713,10 +761,29 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       position.needsUpdate = true;
       writeShips(now);
     }
+    if (impact) {
+      const t = (now - impact.start) / 600;
+      if (t >= 1) {
+        impact = null;
+        shock.visible = false;
+        fireball.visible = false;
+      } else {
+        shock.visible = true;
+        shock.position.set(impact.at.x, 0.12, impact.at.z);
+        shock.scale.setScalar(0.4 + t * 2.4);
+        shockMaterial.opacity = 0.9 * (1 - t);
+        fireball.visible = impact.hit;
+        if (impact.hit) {
+          fireball.position.set(impact.at.x, 0.5, impact.at.z);
+          fireball.scale.setScalar(0.5 + Math.sin(t * Math.PI) * 1.4);
+          fireMaterial.opacity = 0.85 * (1 - t);
+        }
+      }
+    }
     if (ring.visible && !moving) ring.scale.setScalar(1 + Math.sin(now / 250) * 0.08);
 
     renderer.render(scene, camera);
-    if (anims.length > 0 || alive || quality === 0) requestLoop();
+    if (anims.length > 0 || alive || impact || quality === 0) requestLoop();
   }
 
   const observer = new ResizeObserver(resize);
