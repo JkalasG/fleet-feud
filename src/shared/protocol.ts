@@ -39,6 +39,9 @@ export type SpottedView = Cell & {
 
 export type ScannedView = Cell & { at: number };
 
+/** Un aliado de tu mismo bando (su posición no es secreta para tu equipo). */
+export type AllyView = Cell & { alive: boolean };
+
 export type MeView = {
   side: Side;
   username: string;
@@ -94,13 +97,14 @@ export type GameState = {
     scanned: ScannedView[];
   } | null;
   /** Tu mar: los disparos que has recibido. */
-  mine: { shots: ShotView[] } | null;
+  mine: { shots: ShotView[]; allies: AllyView[] } | null;
   result: PlayerResult | null;
 };
 
 // ---- Peticiones ----
 
 export type JoinRequest = { side: Side };
+export type ShipRequest = { name: string; look: ShipLook };
 export type CellRequest = { x: number; y: number };
 
 // ---- Respuestas ----
@@ -135,6 +139,8 @@ export type SpyResponse = {
   nextActionAt: number;
   state: GameState;
 };
+
+export type ShipResponse = { type: 'ship'; ship: ShipView; state: GameState | null };
 
 export type MoveResponse = {
   type: 'move';
