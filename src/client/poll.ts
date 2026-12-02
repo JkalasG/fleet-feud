@@ -71,6 +71,7 @@ export const renderPoll = ({ state, onJoin }: PollOptions): HTMLElement => {
       el('span', 'meta', `Battle ${battle.day} · ${formatTimeLeft(battle.endsAt - now)} left`)
     ),
     el('h2', 'question', battle.question),
+    battle.suggestedBy ? el('p', 'hint', `suggested by u/${battle.suggestedBy}`) : '',
     el('div', 'cards', cardA, cardB),
     confirm,
     el('p', 'hint', "Your ship joins the side you pick. You can't switch today.")
