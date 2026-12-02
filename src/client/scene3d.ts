@@ -55,7 +55,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
     powerPreference: 'low-power',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setClearColor(0x0b2545);
+  renderer.setClearColor(0x06171f);
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'none';
 
@@ -94,9 +94,9 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   const dropGeometry = track(new CylinderGeometry(0.13, 0.13, 0.04, 10));
   const flameGeometry = track(new ConeGeometry(0.17, 0.42, 6));
   flameGeometry.translate(0, 0.45, 0);
-  const waterMaterial = track(new MeshLambertMaterial({ color: 0x13315c }));
+  const waterMaterial = track(new MeshLambertMaterial({ color: 0x0e4654 }));
   const gridMaterial = track(
-    new LineBasicMaterial({ color: 0x8da9c4, transparent: true, opacity: 0.35 })
+    new LineBasicMaterial({ color: 0x9fe0d6, transparent: true, opacity: 0.35 })
   );
 
   let water: Mesh | null = null;
@@ -160,12 +160,12 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
 
     const cap = next * next + 4;
     layers = {
-      fog: makeLayer(tileGeometry, flat(0xc9d6e3, 0.45), cap),
-      scan: makeLayer(tileGeometry, flat(0x9b5de5, 0.3), cap),
+      fog: makeLayer(tileGeometry, flat(0xb8e6df, 0.45), cap),
+      scan: makeLayer(tileGeometry, flat(0xb794f6, 0.3), cap),
       dim: makeLayer(tileGeometry, flat(0x000000, 0.55), cap),
       preview: makeLayer(tileGeometry, flat(0xffffff, 0.35), cap),
-      drops: makeLayer(dropGeometry, flat(0xf1f5f9), cap),
-      flames: makeLayer(flameGeometry, flat(0xffc93c), cap),
+      drops: makeLayer(dropGeometry, flat(0xe9f7f2), cap),
+      flames: makeLayer(flameGeometry, flat(0xffd23f), cap),
       hulls: makeLayer(hullGeometry, shipMaterial, cap),
       sails: makeLayer(sailGeometry, shipMaterial, cap),
     };
@@ -186,7 +186,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   ring.position.y = 0.07;
   ring.visible = false;
   scene.add(ring);
-  const projectile = new Mesh(track(new SphereGeometry(0.16, 8, 6)), flat(0xffc93c));
+  const projectile = new Mesh(track(new SphereGeometry(0.16, 8, 6)), flat(0xffd23f));
   projectile.visible = false;
   scene.add(projectile);
 
@@ -238,7 +238,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   const drawMinimap = (): void => {
     if (!mapContext || !data) return;
     const scale = MAP_SIZE / size;
-    mapContext.fillStyle = '#0b2545';
+    mapContext.fillStyle = '#06171f';
     mapContext.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
     const mark = (cells: Cell[], color: string): void => {
       mapContext.fillStyle = color;
@@ -246,9 +246,9 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
         mapContext.fillRect(cell.x * scale, cell.y * scale, Math.max(2, scale), Math.max(2, scale));
       }
     };
-    mark(data.waters, '#f1f5f9');
-    mark(data.hits, '#ffc93c');
-    mark(data.spotted, '#9b5de5');
+    mark(data.waters, '#e9f7f2');
+    mark(data.hits, '#ffd23f');
+    mark(data.spotted, '#b794f6');
     mark(data.allies, SIDE_COLORS[data.side]);
     if (data.mine) mark([data.mine], '#ffffff');
 
@@ -429,7 +429,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
         sunk: !ally.alive,
       });
     }
-    for (const cell of next.spotted) ships.push({ cell, color: '#9b5de5', scale: 1, sunk: false });
+    for (const cell of next.spotted) ships.push({ cell, color: '#b794f6', scale: 1, sunk: false });
     for (const cell of next.hits) ships.push({ cell, color: '#3d3d3d', scale: 0.9, sunk: true });
     if (next.mine) {
       ships.push({
@@ -447,7 +447,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
       layers?.hulls.setMatrixAt(index, dummy.matrix);
       layers?.sails.setMatrixAt(index, dummy.matrix);
       layers?.hulls.setColorAt(index, tint.set(ship.color));
-      layers?.sails.setColorAt(index, tint.set(ship.sunk ? '#222222' : '#f1f5f9'));
+      layers?.sails.setColorAt(index, tint.set(ship.sunk ? '#222222' : '#e9f7f2'));
     });
     for (const mesh of [layers.hulls, layers.sails]) {
       mesh.count = ships.length;
@@ -462,7 +462,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
     }
     ring.visible = next.mine !== null;
     if (next.mine && !moving) ring.position.copy(centerOf(next.mine)).setY(0.07);
-    ringMaterial.color.set(next.mineSpotted ? '#e63946' : '#ffffff');
+    ringMaterial.color.set(next.mineSpotted ? '#ff4d6d' : '#ffffff');
     drawMinimap();
     requestLoop();
   };
@@ -498,7 +498,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
     if (effect.kind === 'scan') {
       const area = effect.cells;
       return new Promise((resolve) => {
-        const wave = new Mesh(track(new RingGeometry(0.9, 1, 32)), flat(0x9b5de5, 0.8));
+        const wave = new Mesh(track(new RingGeometry(0.9, 1, 32)), flat(0xb794f6, 0.8));
         wave.rotation.x = -Math.PI / 2;
         const middle = area[Math.floor(area.length / 2)];
         if (middle) wave.position.copy(centerOf(middle)).setY(0.25);
@@ -536,7 +536,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
               projectile.visible = true;
             } else if (t >= 1 && !exploded.has(index)) {
               exploded.add(index);
-              particleMaterial.color.set(cell.result === 'hit' ? 0xffc93c : 0xf1f5f9);
+              particleMaterial.color.set(cell.result === 'hit' ? 0xffd23f : 0xe9f7f2);
               burst(centerOf(cell), cell.result === 'hit' ? 18 : 10, cell.result === 'hit' ? 4 : 3);
             }
           });

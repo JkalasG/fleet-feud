@@ -64,14 +64,14 @@ export const emptyBoard = (size: number, side: Side): BoardData => ({
 
 /** Colores de las piezas básicas del barco (el nombre viaja en `ShipLook.color`). */
 export const SHIP_COLORS: Record<string, string> = {
-  red: '#e63946',
-  blue: '#3a86ff',
-  green: '#52b788',
+  red: '#ff4d6d',
+  blue: '#4d8dff',
+  green: '#3ddc97',
   yellow: '#ffd23f',
-  purple: '#9b5de5',
-  orange: '#fb8500',
-  teal: '#14b8a6',
+  purple: '#b794f6',
+  orange: '#ff9f43',
+  teal: '#2bd4c0',
   gold: '#f5c542',
 };
 
-export const SIDE_COLORS: Record<Side, string> = { A: '#ff6b4a', B: '#2ec4b6' };
+export const SIDE_COLORS: Record<Side, string> = { A: '#ff6b57', B: '#5cc8ff' };
