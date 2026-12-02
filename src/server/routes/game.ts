@@ -7,6 +7,7 @@ import { joinBattle, isSide } from '../core/join.ts';
 import { keys } from '../core/keys.ts';
 import { move } from '../core/move.ts';
 import { shoot } from '../core/shoot.ts';
+import { updateShip } from '../core/ships.ts';
 import { spy } from '../core/spy.ts';
 import { getGameState } from '../core/state.ts';
 import type {
@@ -15,6 +16,7 @@ import type {
   GameState,
   JoinResponse,
   MoveResponse,
+  ShipResponse,
   ShootResponse,
   SpyResponse,
   StateResponse,
@@ -197,6 +199,34 @@ game.post('/move', async (c) => {
       from: result.from,
       to: result.to,
       state: await freshState(day, userId),
+    });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.post('/ship', async (c) => {
+  try {
+    const { userId, username } = await identify();
+    const day = await resolveDay();
+    const ship = await updateShip(liveCtx(), {
+      userId,
+      username,
+      day,
+      update: await c.req.json().catch(() => null),
+    });
+    const state = day ? await getGameState(liveCtx(), { day, userId }) : null;
+    return c.json<ShipResponse>({
+      type: 'ship',
+      ship: {
+        name: ship.name,
+        look: ship.look,
+        xp: ship.xp,
+        streak: ship.streak,
+        played: ship.played,
+        wins: ship.wins,
+      },
+      state,
     });
   } catch (error) {
     return fail(c, error);
