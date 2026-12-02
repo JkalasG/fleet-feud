@@ -4,6 +4,7 @@ import { context, reddit, redis } from '@devvit/web/server';
 import { liveCtx } from '../core/devvit.ts';
 import { GameError, type GameErrorCode } from '../core/context.ts';
 import { joinBattle, isSide } from '../core/join.ts';
+import { getLeaderboard } from '../core/leaderboard.ts';
 import { keys } from '../core/keys.ts';
 import { move } from '../core/move.ts';
 import { shoot } from '../core/shoot.ts';
@@ -15,6 +16,7 @@ import type {
   CellRequest,
   GameState,
   JoinResponse,
+  LeaderboardResponse,
   MoveResponse,
   ShipResponse,
   ShootResponse,
@@ -228,6 +230,16 @@ game.post('/ship', async (c) => {
       },
       state,
     });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.get('/leaderboard', async (c) => {
+  try {
+    const day = await requireDay();
+    const board = await getLeaderboard(liveCtx(), { day, userId: context.userId ?? null });
+    return c.json<LeaderboardResponse>({ type: 'leaderboard', board });
   } catch (error) {
     return fail(c, error);
   }
