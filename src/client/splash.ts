@@ -42,15 +42,16 @@ const render = (state: GameState): void => {
   );
 };
 
+const openGame = (event: MouseEvent): void => requestExpandedMode(event, 'game');
+
 const start = async (): Promise<void> => {
+  // El botón de la portada básica funciona desde el primer momento, aunque el estado tarde o falle.
+  document.getElementById('play')?.addEventListener('click', openGame);
   try {
     const { state } = await getState();
     if (state) render(state);
-  } catch {
-    // Si falla la carga se queda la portada básica.
-    const button = el('button', '', '⚓ PLAY');
-    button.addEventListener('click', (event) => requestExpandedMode(event, 'game'));
-    root?.append(button);
+  } catch (error) {
+    console.error('No se pudo cargar el estado', error);
   }
 };
 
