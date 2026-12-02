@@ -1,5 +1,7 @@
 body {
-  background: linear-gradient(180deg, var(--sea) 0%, var(--sea-deep) 100%);
+  background:
+    radial-gradient(120% 60% at 50% -10%, #12586a 0%, transparent 60%),
+    linear-gradient(180deg, #0a2a38 0%, var(--sea-deep) 100%);
 }
 
 .app {
@@ -35,9 +37,10 @@ body {
 }
 
 .poll .question {
-  font-size: 24px;
-  font-weight: 800;
-  text-transform: uppercase;
+  font-family: var(--display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
 .cards {
@@ -53,10 +56,11 @@ body {
   gap: 6px;
   min-height: 150px;
   padding: 16px 8px;
-  border: 3px solid transparent;
-  border-radius: 16px;
-  background: var(--sea);
+  border: 2px solid var(--edge);
+  border-radius: 18px;
+  background: linear-gradient(180deg, #123f50, var(--sea));
   color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 
 .card .symbol {
@@ -75,23 +79,26 @@ body {
 }
 
 .card.a {
-  border-color: var(--side-a);
+  border-top: 5px solid var(--side-a);
 }
 
 .card.b {
-  border-color: var(--side-b);
+  border-top: 5px solid var(--side-b);
 }
 
 .card.selected.a {
   background: var(--side-a);
+  border-color: var(--side-a);
 }
 
 .card.selected.b {
   background: var(--side-b);
+  border-color: var(--side-b);
 }
 
+.card.selected .name,
 .card.selected .count {
-  color: var(--text);
+  color: var(--sea-deep);
 }
 
 .hint {
@@ -117,6 +124,7 @@ body {
   padding: 8px;
   border-radius: 12px;
   background: var(--panel);
+  border: 1px solid var(--edge);
   text-align: center;
 }
 
@@ -142,9 +150,10 @@ body {
   justify-content: center;
   align-items: center;
   overflow: hidden;
-  border-radius: 12px;
-  background: var(--sea-deep);
-  border: 2px solid var(--sea);
+  border-radius: 16px;
+  background: radial-gradient(90% 90% at 50% 30%, #0f4a57, var(--sea-deep));
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.45);
 }
 
 .board-wrap canvas {
@@ -167,6 +176,12 @@ body {
 
 .fire {
   width: 100%;
+}
+
+.fire {
+  font-family: var(--display);
+  font-size: 20px;
+  letter-spacing: 0.5px;
 }
 
 .fire.a {
@@ -204,10 +219,11 @@ body {
 }
 
 .ship-preview {
+  max-width: 100%;
   align-self: center;
-  border-radius: 14px;
-  background: var(--sea-deep);
-  border: 2px solid var(--sea);
+  border-radius: 18px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
 .name-row {
@@ -220,9 +236,10 @@ body {
   flex: 1;
   min-height: 48px;
   padding: 0 12px;
-  border: 2px solid var(--sea-light);
+  border: 2px solid var(--edge);
   border-radius: 12px;
   background: var(--sea);
+  font-family: var(--display);
   font-size: 18px;
 }
 
@@ -241,9 +258,9 @@ body {
 
 .piece-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  overflow-x: auto;
 }
 
 .piece-title {
@@ -262,6 +279,7 @@ body {
 
 .swatch.on {
   border-color: var(--text);
+  box-shadow: 0 0 0 3px var(--sea-deep), 0 0 0 5px var(--fire);
 }
 
 .piece {
@@ -287,6 +305,7 @@ body {
 .piece.locked {
   background: var(--sea);
   color: var(--text-dim);
+  box-shadow: none;
 }
 
 /* ---- Mar: 3D y pestañas ---- */
@@ -304,9 +323,10 @@ body {
 .scene-wrap {
   position: relative;
   min-height: 0;
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
-  border: 2px solid var(--sea);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.45);
 }
 
 .scene-wrap canvas:first-child {
@@ -319,7 +339,7 @@ body {
   bottom: 8px;
   width: 96px;
   height: 96px;
-  border: 2px solid var(--sea-light);
+  border: 1px solid var(--edge);
   border-radius: 8px;
   opacity: 0.92;
 }
@@ -338,7 +358,7 @@ body {
 }
 
 .tab.on {
-  background: var(--sea-light);
+  background: var(--fire);
   color: var(--sea-deep);
 }
 
@@ -355,6 +375,7 @@ body {
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--panel);
+  border: 1px solid var(--edge);
   font-size: 15px;
 }
 
@@ -396,13 +417,15 @@ body {
   max-width: 380px;
   padding: 20px;
   border-radius: 18px;
-  background: var(--sea);
-  border: 2px solid var(--sea-light);
+  background: linear-gradient(180deg, #123f50, var(--sea));
+  border: 1px solid var(--edge);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
   text-align: center;
 }
 
 .modal-card h3 {
-  font-size: 20px;
+  font-family: var(--display);
+  font-size: 22px;
 }
 
 .modal-card p {

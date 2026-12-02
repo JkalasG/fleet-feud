@@ -1,17 +1,19 @@
 /* Estilos comunes de Fleet Feud (paleta y componentes base de Fleet_Feud_Interfaz.md). */
 :root {
-  --sea-deep: #0b2545;
-  --sea: #13315c;
-  --sea-light: #8da9c4;
-  --side-a: #ff6b4a;
-  --side-b: #2ec4b6;
-  --fire: #ffc93c;
-  --foam: #f1f5f9;
-  --alert: #e63946;
-  --spy: #9b5de5;
-  --text: #ffffff;
-  --text-dim: #b8c4d6;
-  --panel: rgba(11, 37, 69, 0.85);
+  --sea-deep: #06171f;
+  --sea: #0d3140;
+  --sea-light: #2bb3a3;
+  --side-a: #ff6b57;
+  --side-b: #5cc8ff;
+  --fire: #ffd23f;
+  --foam: #e9f7f2;
+  --alert: #ff4d6d;
+  --spy: #b794f6;
+  --text: #e9f7f2;
+  --text-dim: #8fb4b4;
+  --panel: rgba(13, 49, 64, 0.78);
+  --edge: rgba(233, 247, 242, 0.14);
+  --display: Georgia, Rockwell, 'Times New Roman', serif;
 }
 
 * {
@@ -39,6 +41,19 @@ button {
   font-size: 18px;
   font-weight: 800;
   cursor: pointer;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--fire);
+  outline-offset: 2px;
 }
 
 button:disabled {
@@ -48,8 +63,9 @@ button:disabled {
 
 button.secondary {
   background: transparent;
-  border: 2px solid var(--sea-light);
+  border: 2px solid var(--edge);
   color: var(--text);
+  box-shadow: none;
 }
 
 .pill {
@@ -69,8 +85,9 @@ button.secondary {
   max-width: 90%;
   padding: 10px 16px;
   border-radius: 12px;
-  background: var(--panel);
-  border: 1px solid var(--sea-light);
+  background: var(--sea);
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   font-size: 15px;
   z-index: 10;
 }
