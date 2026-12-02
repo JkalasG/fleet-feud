@@ -82,3 +82,43 @@ export const isBasicLook = (look: ShipLook): boolean =>
   (BASIC_PIECES.color as readonly string[]).includes(look.color) &&
   (BASIC_PIECES.sail as readonly string[]).includes(look.sail) &&
   (BASIC_PIECES.flag as readonly string[]).includes(look.flag);
+
+export type Piece = { id: string; label: string; level: number };
+
+/** Todas las piezas y el nivel de rango al que se desbloquean (nivel 1 = desde el principio). */
+export const PIECES: Record<keyof ShipLook, readonly Piece[]> = {
+  hull: [
+    { id: 'sloop', label: 'Sloop', level: 1 },
+    { id: 'frigate', label: 'Frigate', level: 4 },
+  ],
+  color: [
+    { id: 'red', label: 'Red', level: 1 },
+    { id: 'blue', label: 'Blue', level: 1 },
+    { id: 'green', label: 'Green', level: 1 },
+    { id: 'yellow', label: 'Yellow', level: 1 },
+    { id: 'purple', label: 'Purple', level: 1 },
+    { id: 'orange', label: 'Orange', level: 1 },
+    { id: 'teal', label: 'Teal', level: 3 },
+    { id: 'gold', label: 'Gold', level: 6 },
+  ],
+  sail: [
+    { id: 'square', label: 'Square', level: 1 },
+    { id: 'striped', label: 'Striped', level: 2 },
+  ],
+  flag: [
+    { id: 'plain', label: 'Plain', level: 1 },
+    { id: 'skull', label: 'Skull', level: 5 },
+  ],
+};
+
+/** ¿Existe cada pieza y está desbloqueada para un jugador de ese nivel? */
+export const isLookUnlocked = (look: ShipLook, level: number): boolean =>
+  (Object.keys(PIECES) as (keyof ShipLook)[]).every((slot) =>
+    PIECES[slot].some((piece) => piece.id === look[slot] && piece.level <= level)
+  );
+
+/** Piezas que se desbloquean justo al llegar a un nivel (para el aviso de ascenso). */
+export const piecesUnlockedAt = (level: number): Piece[] =>
+  (Object.keys(PIECES) as (keyof ShipLook)[]).flatMap((slot) =>
+    PIECES[slot].filter((piece) => piece.level === level && level > 1)
+  );

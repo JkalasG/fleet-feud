@@ -53,3 +53,18 @@ test('el aspecto por defecto es del conjunto básico', () => {
   assert.equal(isBasicLook(DEFAULT_LOOK), true);
   assert.equal(isBasicLook({ ...DEFAULT_LOOK, hull: 'galleon' }), false);
 });
+
+import { isLookUnlocked, piecesUnlockedAt, PIECES } from './ship.ts';
+
+test('las piezas básicas están disponibles desde el nivel 1', () => {
+  assert.ok(isLookUnlocked(DEFAULT_LOOK, 1));
+  assert.ok(!isLookUnlocked({ ...DEFAULT_LOOK, sail: 'striped' }, 1));
+  assert.ok(isLookUnlocked({ ...DEFAULT_LOOK, sail: 'striped' }, 2));
+  assert.ok(!isLookUnlocked({ ...DEFAULT_LOOK, hull: 'nope' }, 6));
+});
+
+test('al subir de nivel se anuncian las piezas nuevas', () => {
+  assert.deepEqual(piecesUnlockedAt(2).map((p) => p.id), ['striped']);
+  assert.deepEqual(piecesUnlockedAt(1), []);
+  assert.ok(PIECES.color.some((p) => p.id === 'gold' && p.level === 6));
+});
