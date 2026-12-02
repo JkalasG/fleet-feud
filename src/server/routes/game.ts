@@ -1,0 +1,204 @@
+// API del juego: estado, unirse, disparar, espiar y mover.
+import { Hono, type Context } from 'hono';
+import { context, reddit, redis } from '@devvit/web/server';
+import { liveCtx } from '../core/devvit.ts';
+import { GameError, type GameErrorCode } from '../core/context.ts';
+import { joinBattle, isSide } from '../core/join.ts';
+import { keys } from '../core/keys.ts';
+import { move } from '../core/move.ts';
+import { shoot } from '../core/shoot.ts';
+import { spy } from '../core/spy.ts';
+import { getGameState } from '../core/state.ts';
+import type {
+  ApiError,
+  CellRequest,
+  GameState,
+  JoinResponse,
+  MoveResponse,
+  ShootResponse,
+  SpyResponse,
+  StateResponse,
+} from '../../shared/protocol.ts';
+
+export const game = new Hono();
+
+const STATUS: Record<GameErrorCode, 400 | 403 | 404 | 409 | 429> = {
+  no_battle: 404,
+  battle_closed: 409,
+  not_joined: 403,
+  already_joined: 409,
+  ship_sunk: 409,
+  not_sunk: 409,
+  cooldown: 429,
+  out_of_bounds: 400,
+  already_shot: 409,
+  already_moved: 409,
+  cell_taken: 409,
+  cell_shot: 409,
+  banned: 403,
+  invalid: 400,
+};
+
+const fail = (c: Context, error: unknown) => {
+  if (error instanceof GameError) {
+    const next = error.extra.nextActionAt;
+    const body: ApiError = {
+      status: 'error',
+      code: error.code,
+      message: error.message,
+      ...(typeof next === 'number' ? { nextActionAt: next } : {}),
+    };
+    return c.json<ApiError>(body, STATUS[error.code]);
+  }
+  console.error('Error inesperado en la API del juego:', error);
+  return c.json<ApiError>(
+    { status: 'error', code: 'internal', message: 'Unexpected error' },
+    500
+  );
+};
+
+/** Día de la batalla del post actual; si no hay post, el de la batalla abierta. */
+const resolveDay = async (): Promise<string | null> => {
+  const { postId } = context;
+  if (postId) {
+    const day = await redis.get(keys.postDay(postId));
+    if (day) return day;
+  }
+  return (await redis.get(keys.currentDay)) ?? null;
+};
+
+type Identity = { userId: string; username: string };
+
+const identify = async (): Promise<Identity> => {
+  const { userId } = context;
+  const username = await reddit.getCurrentUsername();
+  if (!userId || !username) {
+    throw new GameError('not_joined', 'Inicia sesión en Reddit para jugar');
+  }
+  return { userId, username };
+};
+
+const readCell = async (c: Context): Promise<CellRequest> => {
+  const body: unknown = await c.req.json().catch(() => null);
+  if (typeof body === 'object' && body !== null && 'x' in body && 'y' in body) {
+    const { x, y } = body;
+    if (Number.isInteger(x) && Number.isInteger(y)) {
+      return { x: Number(x), y: Number(y) };
+    }
+  }
+  throw new GameError('invalid', 'Falta una casilla válida (x, y)');
+};
+
+const requireDay = async (): Promise<string> => {
+  const day = await resolveDay();
+  if (!day) throw new GameError('no_battle', 'No hay batalla hoy');
+  return day;
+};
+
+const freshState = async (day: string, userId: string): Promise<GameState> => {
+  const state = await getGameState(liveCtx(), { day, userId });
+  if (!state) throw new GameError('no_battle', 'No hay batalla hoy');
+  return state;
+};
+
+game.get('/state', async (c) => {
+  try {
+    const day = await resolveDay();
+    if (!day) return c.json<StateResponse>({ type: 'state', state: null });
+    const state = await getGameState(liveCtx(), {
+      day,
+      userId: context.userId ?? null,
+    });
+    return c.json<StateResponse>({ type: 'state', state });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.post('/join', async (c) => {
+  try {
+    const body: unknown = await c.req.json().catch(() => null);
+    const side =
+      typeof body === 'object' && body !== null && 'side' in body
+        ? body.side
+        : null;
+    if (!isSide(side)) throw new GameError('invalid', 'Elige el bando A o B');
+
+    const { userId, username } = await identify();
+    const day = await requireDay();
+    const result = await joinBattle(liveCtx(), { day, userId, username, side });
+    return c.json<JoinResponse>({
+      type: 'join',
+      alreadyJoined: result.alreadyJoined,
+      state: await freshState(day, userId),
+    });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.post('/shoot', async (c) => {
+  try {
+    const cell = await readCell(c);
+    const { userId } = await identify();
+    const day = await requireDay();
+    const result = await shoot(liveCtx(), { day, userId, cell });
+    return c.json<ShootResponse>({
+      type: 'shoot',
+      cells: result.cells.map((r) => ({ x: r.cell.x, y: r.cell.y, result: r.result })),
+      skipped: result.skipped,
+      sunk: result.sunk.map((s) => ({
+        username: s.username,
+        shipName: s.shipName,
+        x: s.cell.x,
+        y: s.cell.y,
+      })),
+      nextActionAt: result.nextActionAt,
+      battleOver: result.totalVictory ? result.totalVictory.outcome : null,
+      state: await freshState(day, userId),
+    });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.post('/spy', async (c) => {
+  try {
+    const cell = await readCell(c);
+    const { userId } = await identify();
+    const day = await requireDay();
+    const result = await spy(liveCtx(), { day, userId, cell });
+    return c.json<SpyResponse>({
+      type: 'spy',
+      scanned: result.scanned.length,
+      spotted: result.spotted.map((s) => ({
+        username: s.username,
+        shipName: s.shipName,
+        x: s.cell.x,
+        y: s.cell.y,
+        at: s.at,
+      })),
+      nextActionAt: result.nextActionAt,
+      state: await freshState(day, userId),
+    });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.post('/move', async (c) => {
+  try {
+    const cell = await readCell(c);
+    const { userId } = await identify();
+    const day = await requireDay();
+    const result = await move(liveCtx(), { day, userId, cell });
+    return c.json<MoveResponse>({
+      type: 'move',
+      from: result.from,
+      to: result.to,
+      state: await freshState(day, userId),
+    });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
