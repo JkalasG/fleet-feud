@@ -159,7 +159,7 @@ const meView = async (
     alive,
     actionReady: ready && battle.status === 'open',
     nextActionAt: nextSlotAt(ctx.now()),
-    canMove: alive && moved === undefined && battle.status === 'open',
+    canMove: alive && (ctx.unlimited === true || moved === undefined) && battle.status === 'open',
     spottedAt: alive ? spottedAt : null,
     sinks: player.sinks,
     spySinks: player.spySinks,

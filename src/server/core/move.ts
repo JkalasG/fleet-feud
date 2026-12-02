@@ -33,11 +33,9 @@ export const move = async (
   }
 
   // Un solo movimiento al día, reservado de forma atómica.
-  const allowed = await ctx.store.hSetNX(
-    keys.moved(day),
-    userId,
-    String(ctx.now())
-  );
+  const allowed = ctx.unlimited
+    ? 1
+    : await ctx.store.hSetNX(keys.moved(day), userId, String(ctx.now()));
   if (allowed === 0) {
     throw new GameError('already_moved', 'Ya moviste tu barco hoy');
   }
