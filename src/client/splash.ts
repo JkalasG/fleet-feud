@@ -17,6 +17,24 @@ const render = (state: GameState): void => {
   if (barA instanceof HTMLElement) barA.style.width = `${share(battle.countA, battle.countB)}%`;
   if (barB instanceof HTMLElement) barB.style.width = `${100 - share(battle.countA, battle.countB)}%`;
 
+  // Aviso para quien ya juega: te han localizado, o cuánto falta para el siguiente disparo.
+  let note = '';
+  if (closed) {
+    note =
+      battle.winner === 'draw'
+        ? '🤝 Draw'
+        : battle.winner === 'A'
+          ? '🏆 ' + battle.optionA + ' won'
+          : battle.winner === 'B'
+            ? '🏆 ' + battle.optionB + ' won'
+            : '';
+  } else if (me?.alive && me.spottedAt !== null) {
+    note = "⚠️ You've been spotted!";
+  } else if (me) {
+    const minutes = Math.max(1, Math.ceil((me.nextActionAt - state.now) / 60000));
+    note = me.actionReady ? (me.alive ? '🎯 Ready to fire!' : '🕵️ Ready to scan!') : '⏱ Next ' + (me.alive ? 'shot' : 'scan') + ' in ' + minutes + ' min';
+  }
+
   const label = closed ? 'See the result' : me ? '⚓ BACK TO BATTLE' : '⚓ PICK A SIDE';
   const button = el('button', '', label);
   button.addEventListener('click', (event) => requestExpandedMode(event, 'game'));
@@ -38,6 +56,7 @@ const render = (state: GameState): void => {
         ? `Final: ${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% sunk`
         : `💥 ${battle.optionA} ${battle.percentA}% sunk · ${battle.optionB} ${battle.percentB}% sunk`
     ),
+    note ? el('p', 'note', note) : '',
     button
   );
 };
