@@ -9,6 +9,7 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
+  ExtrudeGeometry,
   Float32BufferAttribute,
   InstancedMesh,
   LineBasicMaterial,
@@ -26,11 +27,13 @@ import {
   Raycaster,
   RingGeometry,
   Scene,
+  Shape,
   SphereGeometry,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
@@ -43,13 +46,15 @@ const MAP_SIZE = 96;
 
 type SceneOptions = {
   onSelect: (cell: Cell) => void;
+  /** El navegador perdió el contexto WebGL (memoria o GPU): el llamador pasa al 2D sin guardar la preferencia. */
+  onLost: () => void;
 };
 
 type Anim = { update: (now: number) => boolean };
 
 const centerOf = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 0.5);
 
-export const createScene = ({ onSelect }: SceneOptions): SeaView => {
+export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const renderer = new WebGLRenderer({
     antialias: false,
     powerPreference: 'low-power',
@@ -58,6 +63,10 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   renderer.setClearColor(0x06171f);
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'none';
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    if (!disposed) onLost();
+  });
 
   const wrap = el('div', 'scene-wrap');
   const minimap = el('canvas', 'minimap');
@@ -85,22 +94,59 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   // ---- Materiales y geometrías compartidos ----
   const flat = (color: number, opacity = 1): MeshBasicMaterial =>
     track(new MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }));
-  const shipMaterial = track(new MeshLambertMaterial({ color: 0xffffff }));
+  const shipMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
   const tileGeometry = track(new BoxGeometry(0.96, 0.04, 0.96));
-  const hullGeometry = track(new BoxGeometry(0.34, 0.16, 0.8));
-  hullGeometry.translate(0, 0.16, 0);
-  const sailGeometry = track(new BoxGeometry(0.04, 0.5, 0.32));
-  sailGeometry.translate(0, 0.5, -0.05);
+  // Barco: casco con proa en punta + camarote + mástil (una sola geometría) y vela curva aparte.
+  const part = (geometry: BufferGeometry, [red, green, blue]: [number, number, number]): BufferGeometry => {
+    const flatGeometry = geometry.index ? geometry.toNonIndexed() : geometry;
+    const colors: number[] = [];
+    for (let i = 0; i < flatGeometry.getAttribute('position').count; i += 1) colors.push(red, green, blue);
+    flatGeometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    flatGeometry.deleteAttribute('uv');
+    return flatGeometry;
+  };
+  const hullShape = new Shape();
+  hullShape.moveTo(-0.15, -0.38);
+  hullShape.lineTo(0.15, -0.38);
+  hullShape.quadraticCurveTo(0.22, 0.08, 0, 0.5);
+  hullShape.quadraticCurveTo(-0.22, 0.08, -0.15, -0.38);
+  const hullBody = new ExtrudeGeometry(hullShape, { depth: 0.2, bevelEnabled: false });
+  hullBody.rotateX(Math.PI / 2);
+  hullBody.translate(0, 0.28, 0);
+  const cabin = new BoxGeometry(0.22, 0.13, 0.17);
+  cabin.translate(0, 0.35, -0.24);
+  const mast = new BoxGeometry(0.035, 0.7, 0.035);
+  mast.translate(0, 0.6, 0.08);
+  const stripe = new BoxGeometry(0.3, 0.025, 0.7);
+  stripe.translate(0, 0.285, 0);
+  const merged = mergeGeometries([
+    part(hullBody, [1, 1, 1]),
+    part(cabin, [0.82, 0.82, 0.82]),
+    part(mast, [0.5, 0.36, 0.26]),
+    part(stripe, [0.6, 0.6, 0.6]),
+  ]);
+  const hullGeometry = track(merged ?? new BoxGeometry(0.34, 0.16, 0.8));
+  const sailShape = new Shape();
+  sailShape.moveTo(0, 0);
+  sailShape.quadraticCurveTo(0.3, 0.2, 0.02, 0.6);
+  sailShape.lineTo(0, 0.6);
+  sailShape.lineTo(0, 0);
+  const sailBase = new ExtrudeGeometry(sailShape, { depth: 0.015, bevelEnabled: false });
+  sailBase.rotateY(Math.PI / 2);
+  sailBase.translate(0, 0.34, 0.11);
+  const sailGeometry = track(part(sailBase, [1, 1, 1]));
   const dropGeometry = track(new CylinderGeometry(0.13, 0.13, 0.04, 10));
   const flameGeometry = track(new ConeGeometry(0.17, 0.42, 6));
   flameGeometry.translate(0, 0.45, 0);
-  const waterMaterial = track(new MeshLambertMaterial({ color: 0x0e4654 }));
+  const waterMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
+  const foamMaterial = track(new MeshBasicMaterial({ color: 0xcdeee6 }));
   const gridMaterial = track(
     new LineBasicMaterial({ color: 0x9fe0d6, transparent: true, opacity: 0.35 })
   );
 
   let water: Mesh | null = null;
   let grid: LineSegments | null = null;
+  let foam: Mesh | null = null;
 
   // Capas con instancing; se recrean cuando cambia el tamaño del mar.
   type Layers = {
@@ -124,7 +170,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   };
 
   const disposeSea = (): void => {
-    for (const item of [water, grid]) {
+    for (const item of [water, grid, foam]) {
       if (!item) continue;
       scene.remove(item);
       item.geometry.dispose();
@@ -145,8 +191,29 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
     const plane = new PlaneGeometry(next, next, segments, segments);
     plane.rotateX(-Math.PI / 2);
     plane.translate(next / 2, 0, next / 2);
+    // Profundidad: turquesa en los bordes y verde abisal hacia el centro.
+    const shallow = new Color(0x2bb3a3);
+    const deep = new Color(0x0a3a48);
+    const mix = new Color();
+    const colors: number[] = [];
+    const positions = plane.getAttribute('position');
+    for (let i = 0; i < positions.count; i += 1) {
+      const dx = (positions.getX(i) - next / 2) / (next / 2);
+      const dz = (positions.getZ(i) - next / 2) / (next / 2);
+      const edge = Math.min(1, Math.max(Math.abs(dx), Math.abs(dz)) ** 3);
+      mix.copy(deep).lerp(shallow, edge * 0.85);
+      colors.push(mix.r, mix.g, mix.b);
+    }
+    plane.setAttribute('color', new Float32BufferAttribute(colors, 3));
     water = new Mesh(plane, waterMaterial);
     scene.add(water);
+
+    // Marco de espuma alrededor del mar.
+    const rim = new PlaneGeometry(next + 0.6, next + 0.6);
+    rim.rotateX(-Math.PI / 2);
+    rim.translate(next / 2, -0.04, next / 2);
+    foam = new Mesh(rim, foamMaterial);
+    scene.add(foam);
 
     // Toda la cuadrícula es una sola geometría de líneas.
     const lines: number[] = [];
@@ -393,6 +460,24 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
   };
 
   type Ship = { cell: Cell; color: string; scale: number; sunk: boolean };
+  let shipList: Ship[] = [];
+
+  // Posición de cada barco; con calidad completa se mecen suavemente sobre las olas.
+  const writeShips = (now: number): void => {
+    if (!layers) return;
+    const sway = quality === 0 && now > 0;
+    shipList.forEach((ship, index) => {
+      const bob = sway && !ship.sunk ? Math.sin(now / 650 + index * 1.7) : 0;
+      dummy.position.set(ship.cell.x + 0.5, ship.sunk ? -0.08 : bob * 0.03, ship.cell.y + 0.5);
+      dummy.rotation.set(ship.sunk ? 0 : bob * 0.06, ship.sunk ? 0.6 : 0, ship.sunk ? 0.35 : Math.cos(now / 800 + index) * 0.05);
+      dummy.scale.setScalar(ship.scale);
+      dummy.updateMatrix();
+      layers?.hulls.setMatrixAt(index, dummy.matrix);
+      layers?.sails.setMatrixAt(index, dummy.matrix);
+    });
+    layers.hulls.instanceMatrix.needsUpdate = true;
+    layers.sails.instanceMatrix.needsUpdate = true;
+  };
 
   const draw = (next: BoardData): void => {
     if (disposed) return;
@@ -439,21 +524,16 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
         sunk: false,
       });
     }
+    shipList = ships;
     ships.forEach((ship, index) => {
-      dummy.position.set(ship.cell.x + 0.5, ship.sunk ? -0.08 : 0, ship.cell.y + 0.5);
-      dummy.rotation.set(0, ship.sunk ? 0.6 : 0, ship.sunk ? 0.35 : 0);
-      dummy.scale.setScalar(ship.scale);
-      dummy.updateMatrix();
-      layers?.hulls.setMatrixAt(index, dummy.matrix);
-      layers?.sails.setMatrixAt(index, dummy.matrix);
       layers?.hulls.setColorAt(index, tint.set(ship.color));
-      layers?.sails.setColorAt(index, tint.set(ship.sunk ? '#222222' : '#e9f7f2'));
+      layers?.sails.setColorAt(index, tint.set(ship.sunk ? '#222222' : '#fff6e0'));
     });
     for (const mesh of [layers.hulls, layers.sails]) {
       mesh.count = ships.length;
-      mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    writeShips(performance.now());
 
     selection.visible = next.selected !== null;
     if (next.selected) {
@@ -631,6 +711,7 @@ export const createScene = ({ onSelect }: SceneOptions): SeaView => {
         position.setY(i, Math.sin(now / 700 + position.getX(i) * 0.9 + position.getZ(i) * 0.7) * 0.035);
       }
       position.needsUpdate = true;
+      writeShips(now);
     }
     if (ring.visible && !moving) ring.scale.setScalar(1 + Math.sin(now / 250) * 0.08);
 
