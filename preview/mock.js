@@ -1,0 +1,78 @@
+// Vista previa local: simula el servidor con datos fijos para revisar el aspecto sin Reddit.
+// Uso: ?mode=2d|3d&lang=en|es&view=enemy|mine|poll&act=shoot|move
+const q = new URLSearchParams(location.search);
+localStorage.setItem('fleet-feud:mode', q.get('mode') ?? '3d');
+localStorage.setItem('fleet-feud:lang', q.get('lang') ?? 'en');
+for (const k of ['aim', 'mine', 'after-shot', 'spy']) localStorage.setItem(`fleet-feud:hint:${k}`, '1');
+
+const now = Date.now();
+const battle = {
+  day: '2026-12-02', question: 'Pineapple on pizza?', optionA: 'Pineapple', optionB: 'No Pineapple',
+  emojiA: '🍍', emojiB: '🚫', suggestedBy: '', status: 'open', endsAt: now + 5 * 3600e3,
+  countA: 7, countB: 6, sizeA: 12, sizeB: 12, percentA: 16, percentB: 33, winner: '',
+};
+const joined = q.get('view') !== 'poll';
+const state = {
+  now, battle,
+  me: joined ? {
+    side: 'A', username: 'jkalasG', shipName: 'SS jkalasG', cell: { x: 4, y: 5 }, alive: true,
+    actionReady: true, nextActionAt: now + 3600e3, canMove: true, spottedAt: null, sinks: 1, spySinks: 0,
+    shotShape: 'single', spyShape: 'single', bonusRatio: 1,
+  } : null,
+  ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: 40, streak: 1, played: 3, wins: 1 } : null,
+  enemy: joined ? {
+    shots: [
+      { x: 2, y: 2, result: 'water', by: 'a', at: now }, { x: 3, y: 2, result: 'water', by: 'a', at: now },
+      { x: 8, y: 6, result: 'water', by: 'a', at: now }, { x: 6, y: 9, result: 'water', by: 'a', at: now },
+      { x: 7, y: 3, result: 'hit', by: 'jkalasG', at: now, ship: { username: 'Kraken', name: 'Sea Wolf' } },
+      { x: 5, y: 7, result: 'hit', by: 'b', at: now, ship: { username: 'Mariner', name: 'Lucky Gull' } },
+    ],
+    spotted: [{ x: 9, y: 9, at: now, ship: { username: 'Corsair', name: 'Iron Tide' } }],
+    scanned: [{ x: 10, y: 1, at: now }, { x: 10, y: 2, at: now }],
+  } : null,
+  mine: joined ? {
+    shots: [{ x: 1, y: 1, result: 'water', by: 'x', at: now }, { x: 6, y: 6, result: 'hit', by: 'x', at: now }],
+    allies: [{ x: 2, y: 8, alive: true }, { x: 9, y: 4, alive: true }, { x: 6, y: 6, alive: false }, { x: 10, y: 10, alive: true }],
+  } : null,
+  result: null,
+};
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+const realFetch = window.fetch.bind(window);
+window.fetch = async (url, init) => {
+  const path = String(url);
+  if (!path.startsWith('/api/game')) return realFetch(url, init);
+  const body = init?.body ? JSON.parse(init.body) : {};
+  if (path.endsWith('/state')) return json({ type: 'state', state });
+  if (path.endsWith('/shoot')) {
+    const hit = body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
+    state.enemy.shots.push({ x: body.x, y: body.y, result: hit ? 'hit' : 'water', by: 'jkalasG', at: Date.now() });
+    return json({ type: 'shoot', cells: [{ x: body.x, y: body.y, result: hit ? 'hit' : 'water' }], skipped: 0,
+      sunk: hit ? [{ username: 'Barnacle', shipName: 'Storm Chaser', x: body.x, y: body.y }] : [], nextActionAt: Date.now() + 1000, battleOver: null, state });
+  }
+  if (path.endsWith('/move')) {
+    const from = state.me.cell; state.me.cell = { x: body.x, y: body.y };
+    return json({ type: 'move', from, to: state.me.cell, state });
+  }
+  if (path.endsWith('/leaderboard')) return json({ type: 'leaderboard', board: { day: battle.day,
+    gunners: { rows: [{ rank: 1, username: 'jkalasG', shipName: 'SS jkalasG', side: 'A', score: 3 }], total: 1, me: { rank: 1, score: 3 } },
+    spies: { rows: [], total: 0, me: null }, survivors: { rows: [], total: 0, me: null } } });
+  return json({ status: 'error', code: 'x', message: 'x' }, 400);
+};
+
+// Acciones automáticas para capturas.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  await sleep(1500);
+  const act = q.get('act');
+  const canvas = document.querySelector('.board-wrap canvas, .scene-wrap canvas');
+  if (q.get('view') === 'mine') document.querySelectorAll('.tab')[1]?.click();
+  if (act && canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const px = rect.width / 12;
+    const click = (cx, cy) => { for (const type of ['pointerdown', 'pointerup', 'click']) canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: rect.left + (cx + 0.5) * px, clientY: rect.top + (cy + 0.5) * px, pointerId: 1 })); };
+    if (act === 'shoot') { click(3, 6); await sleep(300); document.querySelector('.fire')?.click(); }
+  }
+})();
+window.addEventListener('error', (e) => { const p = document.createElement('pre'); p.id = 'err'; p.textContent = String(e.message) + ' @' + e.filename + ':' + e.lineno; document.body.append(p); });
+window.addEventListener('unhandledrejection', (e) => { const p = document.createElement('pre'); p.id = 'err'; p.textContent = 'rej ' + String(e.reason && (e.reason.stack || e.reason)); document.body.append(p); });
+for (const level of ['error', 'warn']) { const orig = console[level].bind(console); console[level] = (...a) => { orig(...a); const p = document.createElement('pre'); p.id = 'err'; p.textContent = level + ': ' + a.map(String).join(' '); document.body.append(p); }; }
