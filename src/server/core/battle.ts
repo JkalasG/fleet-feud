@@ -16,6 +16,8 @@ export type BattleRecord = {
   optionB: string;
   emojiA: string;
   emojiB: string;
+  /** Usuario que propuso la pregunta, o vacío si es de la lista. */
+  suggestedBy: string;
   status: BattleStatus;
   postId: string;
   /** Jugadores (barcos) de cada bando. */
@@ -50,6 +52,7 @@ const parseBattle = (raw: Record<string, string>): BattleRecord | null => {
     optionB: raw.optionB ?? 'B',
     emojiA: raw.emojiA ?? '',
     emojiB: raw.emojiB ?? '',
+    suggestedBy: raw.suggestedBy ?? '',
     status: raw.status === 'closed' ? 'closed' : 'open',
     postId: raw.postId ?? '',
     countA: num(raw.countA),
@@ -88,6 +91,7 @@ export const createBattle = async (
       optionB: poll.optionB,
       emojiA: poll.emojiA,
       emojiB: poll.emojiB,
+      suggestedBy: poll.suggestedBy ?? '',
       status: 'open',
       postId,
       countA: '0',

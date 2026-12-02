@@ -37,6 +37,7 @@ const battleView = (battle: BattleRecord): BattleView => ({
   optionB: battle.optionB,
   emojiA: battle.emojiA,
   emojiB: battle.emojiB,
+  suggestedBy: battle.suggestedBy,
   status: battle.status,
   endsAt: endOfDay(battle.day),
   countA: battle.countA,

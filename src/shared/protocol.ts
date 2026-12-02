@@ -11,6 +11,8 @@ export type BattleView = {
   optionB: string;
   emojiA: string;
   emojiB: string;
+  /** Quién propuso la pregunta (vacío si es de la lista). */
+  suggestedBy: string;
   status: 'open' | 'closed';
   /** Momento (ms) en que termina la batalla. */
   endsAt: number;
