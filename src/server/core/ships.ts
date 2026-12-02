@@ -1,7 +1,14 @@
 // Barco persistente de cada usuario: nombre, piezas, XP y racha. Vive entre batallas.
-import type { Ctx } from './context.ts';
+import { GameError, type Ctx } from './context.ts';
 import { keys } from './keys.ts';
-import { defaultShipName, DEFAULT_LOOK, type ShipLook } from '../../shared/ship.ts';
+import {
+  checkShipName,
+  defaultShipName,
+  DEFAULT_LOOK,
+  isBasicLook,
+  MAX_SHIP_NAME,
+  type ShipLook,
+} from '../../shared/ship.ts';
 
 export type ShipRecord = {
   userId: string;
@@ -80,4 +87,63 @@ export const getOrCreateShip = async (
   const ship = await getShip(ctx, userId);
   if (!ship) throw new Error(`No se pudo crear el barco de ${userId}`);
   return ship;
+};
+
+export type ShipUpdate = { name: string; look: ShipLook };
+
+/**
+ * Cambia el nombre y las piezas del barco. Solo se admiten piezas básicas hasta que
+ * existan las desbloqueables por XP. Si el jugador está en una batalla, el nombre
+ * se actualiza también allí para que los demás lo vean ya.
+ */
+export const updateShip = async (
+  ctx: Ctx,
+  input: { userId: string; username: string; day: string | null; update: unknown }
+): Promise<ShipRecord> => {
+  const { userId, username, day } = input;
+  const update = parseShipUpdate(input.update);
+  await getOrCreateShip(ctx, userId, username);
+  await ctx.store.hSet(keys.ship(userId), {
+    name: update.name,
+    hull: update.look.hull,
+    color: update.look.color,
+    sail: update.look.sail,
+    flag: update.look.flag,
+  });
+  if (day && (await ctx.store.hGet(keys.player(day, userId), 'side'))) {
+    await ctx.store.hSet(keys.player(day, userId), { shipName: update.name });
+  }
+  const ship = await getShip(ctx, userId);
+  if (!ship) throw new Error(`Falta el barco de ${userId}`);
+  return ship;
+};
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+const parseShipUpdate = (raw: unknown): ShipUpdate => {
+  if (typeof raw !== 'object' || raw === null) {
+    throw new GameError('invalid', 'Datos de barco no válidos');
+  }
+  const body: Record<string, unknown> = { ...raw };
+  const checked = checkShipName(text(body.name));
+  if (!checked.ok) {
+    const messages = {
+      empty: 'Ponle un nombre a tu barco',
+      too_long: `Máximo ${MAX_SHIP_NAME} caracteres`,
+      not_allowed: "That name isn't allowed",
+    };
+    throw new GameError('invalid', messages[checked.reason]);
+  }
+  const lookRaw: Record<string, unknown> =
+    typeof body.look === 'object' && body.look !== null ? { ...body.look } : {};
+  const look: ShipLook = {
+    hull: text(lookRaw.hull),
+    color: text(lookRaw.color),
+    sail: text(lookRaw.sail),
+    flag: text(lookRaw.flag),
+  };
+  if (!isBasicLook(look)) {
+    throw new GameError('invalid', 'Pieza no disponible todavía');
+  }
+  return { name: checked.name, look };
 };
