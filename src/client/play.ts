@@ -3,6 +3,9 @@
 import { context, navigateTo } from '@devvit/web/client';
 import { move, shoot, spy } from './api.ts';
 import { el, formatClock, formatTimeLeft, toast } from './dom.ts';
+import { hint, showRules } from './hints.ts';
+import { showLeaderboard } from './leaderboard.ts';
+import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
 import { emptyBoard, type BoardData } from './seaView.ts';
 import type { GameState } from '../shared/protocol.ts';
@@ -48,11 +51,6 @@ const modal = (...content: (HTMLElement | string)[]): HTMLElement => {
   document.body.append(overlay);
   return overlay;
 };
-
-const HELP =
-  'Pick a side and sink the other fleet. Every hour you get one shot: tap a square, then fire. ' +
-  "If you're sunk you become a spy and reveal enemy ships for your team. " +
-  'Once a day you can move your ship. The side with the higher % of the enemy fleet sunk wins at midnight UTC.';
 
 export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions): Play => {
   let state = initial;
@@ -142,7 +140,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     const score = (s: typeof left): HTMLElement =>
       el('div', `score ${s.cls}`, `${s.symbol} ${s.name} ${s.percent}%`);
     const help = el('button', 'mode-toggle secondary', 'ⓘ');
-    help.addEventListener('click', () => modal(el('h3', '', 'How to play'), el('p', '', HELP)));
+    help.addEventListener('click', showRules);
+    const board = el('button', 'mode-toggle secondary', '🏆');
+    board.setAttribute('aria-label', 'Leaderboard');
+    board.addEventListener('click', () => showLeaderboard(state));
     const toggle = el('button', 'mode-toggle secondary', sea.mode() === '3d' ? '2D' : '3D');
     toggle.addEventListener('click', async () => {
       await sea.setMode(sea.mode() === '3d' ? '2d' : '3d');
@@ -155,6 +156,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         el('span', 'meta', open ? `${formatTimeLeft(battle.endsAt - now())} left` : 'closed'),
         me && !me.alive ? el('span', 'pill', '🕵️ SPY') : '',
         toggle,
+        board,
         help
       )
     );
@@ -191,7 +193,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     const { me, battle } = state;
     if (battle.status === 'closed' || !me) {
       const results = el('button', 'fire', '🏆 See results');
-      results.addEventListener('click', showResults);
+      results.addEventListener('click', () => showResults(state));
       panel.replaceChildren(results);
       return;
     }
@@ -281,6 +283,9 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     tabMine.classList.toggle('on', next === 'mine');
     redraw();
     renderPanel();
+    if (next === 'mine') {
+      hint('mine', 'This is your ship. If an enemy spy spots you, move it!');
+    }
   }
   tabEnemy.addEventListener('click', () => setTab('enemy'));
   tabMine.addEventListener('click', () => setTab('mine'));
@@ -329,13 +334,15 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
         await sea.play({ kind: 'shot', cells: response.cells });
         selected = null;
         apply(response.state);
+        if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
+        hint('after-shot', 'Check back in an hour for your next shot ⏱');
         const first = response.sunk[0];
         if (first) showSunk(first.username, first.shipName);
         else {
           const hits = response.cells.filter((c) => c.result === 'hit').length;
           toast(hits > 0 ? `💥 ${hits} hit${hits > 1 ? 's' : ''}` : `💧 Miss at ${cellLabel(cell)}`);
         }
-        if (response.battleOver) setTimeout(showResults, 800);
+        if (response.battleOver) setTimeout(() => showResults(state), 800);
       } else {
         const response = await spy(cell);
         await sea.play({ kind: 'scan', cells: areaCells(cell, me.spyShape, sizes().enemy) });
@@ -387,29 +394,6 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     }
   }
 
-  function showResults(): void {
-    const { battle, result } = state;
-    const verdict =
-      battle.winner === 'draw'
-        ? '🤝 Draw'
-        : battle.winner === 'A'
-          ? `🏆 ${battle.optionA} won`
-          : battle.winner === 'B'
-            ? `🏆 ${battle.optionB} won`
-            : 'Battle in progress';
-    const lines: (HTMLElement | string)[] = [
-      el('h3', '', verdict),
-      el('p', '', `${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% of the enemy fleet sunk`),
-    ];
-    if (result) {
-      lines.push(
-        el('p', '', `${result.won ? 'Victory' : 'Defeat'} · +${result.xp} XP · ${result.rank} (level ${result.level})`),
-        el('p', '', `Ships sunk: ${result.sinks + result.spySinks} · Streak: ${result.streak} 🔥`)
-      );
-    }
-    modal(...lines);
-  }
-
   // ---- Actividad del equipo: como mucho un aviso cada 5 s, agrupados ----
   const flushTeam = (): void => {
     teamTimer = undefined;
@@ -453,8 +437,25 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     }
   }, 1000);
 
+  const onKey = (event: KeyboardEvent): void => {
+    if (event.target instanceof HTMLInputElement) return;
+    if (event.key === 'Enter' && tab === 'enemy' && !actionButton.disabled) actionButton.click();
+    else if (event.key.toLowerCase() === 'm') setTab(tab === 'enemy' ? 'mine' : 'enemy');
+    else if (event.key === 'Escape') {
+      selected = null;
+      moveMode = false;
+      redraw();
+      renderPanel();
+    }
+  };
+  document.addEventListener('keydown', onKey);
+
   render();
+  if (initial.me?.alive && initial.battle.status === 'open') {
+    hint('aim', 'Tap a square to aim. You get 1 shot every hour.');
+  }
   if (initial.me && !initial.me.alive && seenOnce(`spy-${initial.battle.day}`)) {
+    hint('spy', 'Scan an area to reveal enemy ships to your team.');
     modal(
       el('h3', '', '💀 Your ship was sunk'),
       el('p', '', "You're now a 🕵️ SPY. Every hour, scan an area of the enemy sea to reveal their ships to your team.")
@@ -481,6 +482,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
     },
     dispose: () => {
       clearInterval(tick);
+      document.removeEventListener('keydown', onKey);
       if (teamTimer) clearTimeout(teamTimer);
       sea.dispose();
     },
