@@ -1,86 +1,75 @@
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
-    Arial, sans-serif;
-  color: #000000;
+body {
+  background: linear-gradient(180deg, var(--sea) 0%, var(--sea-deep) 100%);
 }
 
-.app {
+.splash {
   display: flex;
-  position: relative;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  height: 100vh;
-  margin: 0;
-  gap: 16px;
-}
-
-.snoo {
-  object-fit: contain;
-  width: 50%;
-  max-width: 250px;
-  margin: 0 auto;
-}
-
-.content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-
-.title {
-  font-size: 1.5em;
-  font-weight: bold;
-  text-align: center;
-}
-
-.description {
-  font-size: 1em;
-  text-align: center;
-  color: #5c6c74;
-}
-
-.code {
-  background-color: #e5ebee;
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-
-.start-button {
-  background-color: #d93900;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  border: none;
-  padding: 6px 16px;
-  height: 28px;
-  font-size: 1.1em;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-}
-
-.footer {
-  position: absolute;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
   gap: 12px;
-  font-size: 0.8em;
-  color: #666666;
+  height: 100%;
+  padding: 16px;
+  text-align: center;
 }
 
-.docs-link {
-  cursor: pointer;
+.brand {
+  font-size: 28px;
+  letter-spacing: 1px;
 }
 
-.divider {
-  color: rgba(0, 0, 0, 0.1);
+.tagline {
+  color: var(--text-dim);
+  font-size: 15px;
+}
+
+.question {
+  font-size: 22px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.versus {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 420px;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.versus .a {
+  color: var(--side-a);
+}
+
+.versus .b {
+  color: var(--side-b);
+}
+
+.bar {
+  display: flex;
+  width: 100%;
+  max-width: 420px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--sea);
+}
+
+.bar .a {
+  background: var(--side-a);
+}
+
+.bar .b {
+  background: var(--side-b);
+}
+
+.sunk {
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.splash button {
+  width: 100%;
+  max-width: 420px;
 }
