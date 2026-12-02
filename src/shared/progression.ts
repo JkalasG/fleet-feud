@@ -18,12 +18,12 @@ export type Rank = {
 };
 
 export const RANKS: readonly Rank[] = [
-  { level: 1, name: 'Grumete', minXp: 0, unlock: 'Piezas básicas' },
-  { level: 2, name: 'Marinero', minXp: 100, unlock: 'Nuevas velas' },
-  { level: 3, name: 'Contramaestre', minXp: 300, unlock: 'Nuevos colores' },
-  { level: 4, name: 'Capitán', minXp: 600, unlock: 'Nuevos cascos' },
-  { level: 5, name: 'Comodoro', minXp: 1000, unlock: 'Banderas especiales' },
-  { level: 6, name: 'Almirante', minXp: 1600, unlock: 'Pieza dorada exclusiva' },
+  { level: 1, name: 'Deckhand', minXp: 0, unlock: 'Basic pieces' },
+  { level: 2, name: 'Sailor', minXp: 100, unlock: 'New sails' },
+  { level: 3, name: 'Boatswain', minXp: 300, unlock: 'New colors' },
+  { level: 4, name: 'Captain', minXp: 600, unlock: 'New hulls' },
+  { level: 5, name: 'Commodore', minXp: 1000, unlock: 'Special flags' },
+  { level: 6, name: 'Admiral', minXp: 1600, unlock: 'Exclusive gold piece' },
 ];
 
 export const rankForXp = (xp: number): Rank => {
