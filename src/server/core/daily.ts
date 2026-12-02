@@ -8,6 +8,7 @@ import {
   type BattleSummary,
 } from './close.ts';
 import { dayOf, type Ctx } from './context.ts';
+import { ghostsShoot, spawnGhosts } from './ghosts.ts';
 import { keys } from './keys.ts';
 import { bestCommunityPoll, rotationPoll, type CommentInfo } from './pollSource.ts';
 import type { Poll } from '../../shared/polls.ts';
@@ -112,6 +113,7 @@ const createToday = async (
     const poll = await choosePoll(ctx, today, reddit);
     const post = await reddit.createPost(poll);
     await createBattle(ctx, { day: today, poll, postId: post.id });
+    if (ctx.ghosts) await spawnGhosts(ctx, today, ctx.ghosts);
     return { day: today, postId: post.id };
   } catch (error) {
     await ctx.store.hDel(keys.creating(today), ['lock']);
@@ -139,5 +141,6 @@ export const runHourly = async (
   const result = await runDailyCycle(ctx, reddit);
   const battle = await getBattle(ctx, result.day);
   if (battle && battle.status === 'open') await refreshBonus(ctx, battle);
+  if (battle && ctx.ghosts) await ghostsShoot(ctx, result.day);
   return result;
 };

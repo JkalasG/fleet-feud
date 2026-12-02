@@ -31,6 +31,13 @@
         "endpoint": "/internal/menu/post-create"
       },
       {
+        "label": "Add ghost ships (testing)",
+        "description": "Fleet Feud: adds fake players to the open battle for testing",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/add-ghosts"
+      },
+      {
         "label": "Replace today's question",
         "description": "Fleet Feud: change the question of the open battle",
         "location": "subreddit",

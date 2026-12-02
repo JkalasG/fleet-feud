@@ -3,6 +3,8 @@ import type { UiResponse } from '@devvit/web/shared';
 import { context } from '@devvit/web/server';
 import { getBattle } from '../core/battle.ts';
 import { runDailyCycle } from '../core/daily.ts';
+import { spawnGhosts } from '../core/ghosts.ts';
+import { keys } from '../core/keys.ts';
 import { liveCtx } from '../core/devvit.ts';
 import { liveReddit } from '../core/redditActions.ts';
 
@@ -30,6 +32,20 @@ menu.post('/post-create', async (c) => {
   } catch (error) {
     console.error(`Error creating battle post: ${error}`);
     return c.json<UiResponse>({ showToast: 'Failed to create post' }, 400);
+  }
+});
+
+// Solo para pruebas: añade barcos fantasma a la batalla abierta.
+menu.post('/add-ghosts', async (c) => {
+  try {
+    const ctx = liveCtx();
+    const day = await ctx.store.get(keys.currentDay);
+    if (!day) return c.json<UiResponse>({ showToast: 'No open battle' }, 400);
+    const added = await spawnGhosts(ctx, day, 6);
+    return c.json<UiResponse>({ showToast: `Ghost ships added: ${added}` }, 200);
+  } catch (error) {
+    console.error('Error adding ghosts:', error);
+    return c.json<UiResponse>({ showToast: 'Failed to add ghosts' }, 400);
   }
 });
 
