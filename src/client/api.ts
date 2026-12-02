@@ -5,6 +5,8 @@ import type {
   JoinRequest,
   JoinResponse,
   MoveResponse,
+  ShipRequest,
+  ShipResponse,
   ShootResponse,
   SpyResponse,
   StateResponse,
@@ -39,3 +41,4 @@ export const join = (request: JoinRequest) => call<JoinResponse>('/join', reques
 export const shoot = (request: CellRequest) => call<ShootResponse>('/shoot', request);
 export const spy = (request: CellRequest) => call<SpyResponse>('/spy', request);
 export const move = (request: CellRequest) => call<MoveResponse>('/move', request);
+export const saveShip = (request: ShipRequest) => call<ShipResponse>('/ship', request);
