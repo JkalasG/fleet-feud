@@ -9,6 +9,7 @@ import { finalizeBattle, type BattleSummary } from './close.ts';
 import { GameError, nextSlotAt, type Ctx } from './context.ts';
 import { getPlayer, type PlayerRecord } from './join.ts';
 import { keys } from './keys.ts';
+import { parseScan } from './spy.ts';
 import { areaCells, cellKey, inBounds, type Cell } from '../../shared/sea.ts';
 import { isTotalVictory, otherSide, type Side } from '../../shared/victory.ts';
 
@@ -53,16 +54,6 @@ export const parseShot = (raw: string): ShotRecord | null => {
   }
 };
 
-type ScanRecord = {
-  /** Barco que había al revelar, o '' si estaba vacía. */
-  u: string;
-  at: number;
-  /** Espía que reveló la casilla. */
-  by: string;
-  /** Si ya se premió al espía por el hundimiento posterior. */
-  credited?: boolean;
-};
-
 /** Hunde un barco una sola vez y reparte el crédito al artillero y, si procede, al espía. */
 const sinkShip = async (
   ctx: Ctx,
@@ -86,19 +77,13 @@ const sinkShip = async (
 
   // Premio al espía: la revelación de esa casilla era de este barco y aún no se había premiado.
   const rawScan = await ctx.store.hGet(keys.scans(day, target), cellKey(cell));
-  if (rawScan) {
-    try {
-      const scan: ScanRecord = JSON.parse(rawScan);
-      if (scan.u === victimId && scan.by && !scan.credited) {
-        await ctx.store.hSet(keys.scans(day, target), {
-          [cellKey(cell)]: JSON.stringify({ ...scan, credited: true }),
-        });
-        await ctx.store.hIncrBy(keys.player(day, scan.by), 'spySinks', 1);
-        await ctx.store.zIncrBy(keys.board(day, 'spies'), scan.by, 1);
-      }
-    } catch {
-      // revelación dañada: no hay premio
-    }
+  const scan = rawScan ? parseScan(rawScan) : null;
+  if (scan && scan.u === victimId && scan.by && !scan.credited) {
+    await ctx.store.hSet(keys.scans(day, target), {
+      [cellKey(cell)]: JSON.stringify({ ...scan, credited: true }),
+    });
+    await ctx.store.hIncrBy(keys.player(day, scan.by), 'spySinks', 1);
+    await ctx.store.zIncrBy(keys.board(day, 'spies'), scan.by, 1);
   }
   return true;
 };
