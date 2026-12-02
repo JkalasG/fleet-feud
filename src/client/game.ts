@@ -2,6 +2,7 @@
 import { ClientError, errorText, getState, join, saveShip } from './api.ts';
 import { context } from '@devvit/web/client';
 import { el, toast } from './dom.ts';
+import { onLangChange, tr } from './i18n.ts';
 import { createPlay, type Play } from './play.ts';
 import { renderPoll } from './poll.ts';
 import { renderShipyard } from './shipyard.ts';
@@ -47,7 +48,7 @@ const loading = (): HTMLElement =>
     'div',
     'center-state',
     el('div', 'waves', el('span', '', '🌊'), el('span', '', '⚓'), el('span', '', '🌊')),
-    el('p', 'hint', 'Loading the fleet…')
+    el('p', 'hint', tr('Loading the fleet…', 'Cargando la flota…'))
   );
 
 const closeOverlay = (): void => {
@@ -73,7 +74,7 @@ const openShipyard = (): void => {
           setFlag('ship-built');
           closeOverlay();
           if (response.state) apply(response.state);
-          toast('⚓ Ship launched!');
+          toast(tr('⚓ Ship launched!', '⚓ ¡Barco botado!'));
           return true;
         } catch (error) {
           fail(error);
@@ -109,7 +110,7 @@ function apply(next: GameState | null): void {
   if (!next) {
     play?.dispose();
     play = null;
-    show(el('p', 'hint', 'No battle today yet. Check back soon.'));
+    show(el('p', 'hint', tr('No battle today yet. Check back soon.', 'Todavía no hay batalla hoy. Vuelve pronto.')));
     return;
   }
   if (next.me || next.battle.status === 'closed') {
@@ -144,7 +145,7 @@ async function refresh(): Promise<void> {
   } catch (error) {
     console.error('No se pudo actualizar el estado', error);
     if (error instanceof ClientError) return;
-    toast('Connection lost. Retrying…');
+    toast(tr('Connection lost. Retrying…', 'Conexión perdida. Reintentando…'));
     clearTimeout(retryTimer);
     retryTimer = setTimeout(() => void refresh(), retryDelay);
     retryDelay = Math.min(retryDelay * 2, 30000);
@@ -153,12 +154,18 @@ async function refresh(): Promise<void> {
 
 // Sin tiempo real: se consulta cada 20 s solo con el juego visible, y al volver a verlo.
 setInterval(() => {
-  if (document.visibilityState === 'visible' && play) show(loading());
-void refresh();
+  if (document.visibilityState === 'visible' && play) void refresh();
 }, POLL_MS);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') show(loading());
-void refresh();
+  if (document.visibilityState === 'visible') void refresh();
+});
+
+// Al cambiar de idioma se reconstruye la pantalla actual con el mismo estado.
+onLangChange(() => {
+  closeOverlay();
+  play?.dispose();
+  play = null;
+  apply(state);
 });
 
 show(loading());
