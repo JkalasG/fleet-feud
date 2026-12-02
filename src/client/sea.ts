@@ -94,7 +94,12 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
       last = data;
       current?.draw(data);
     },
-    play: (effect: SeaEffect) => current?.play(effect) ?? Promise.resolve(),
+    // Si una animación no termina (pestaña oculta, equipo lento), el juego no se queda bloqueado esperándola.
+    play: (effect: SeaEffect) =>
+      Promise.race([
+        current?.play(effect) ?? Promise.resolve(),
+        new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+      ]),
     dispose: () => {
       generation += 1;
       current?.dispose();
