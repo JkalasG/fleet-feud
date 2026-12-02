@@ -41,6 +41,13 @@ test('victoria inmediata al 100 %', () => {
   assert.equal(isTotalVictory(score(0, 0)), false);
 });
 
+test('la victoria inmediata exige una flota rival mínima', () => {
+  assert.equal(isTotalVictory(score(3, 3)), false);
+  assert.equal(isTotalVictory(score(3, 3), 1), true);
+  assert.equal(isTotalVictory(score(9, 9)), false);
+  assert.equal(isTotalVictory(score(10, 10)), true);
+});
+
 test('empate de porcentaje: gana quien llegó antes', () => {
   const a = score(10, 5, 2000);
   const b = score(20, 10, 1000);

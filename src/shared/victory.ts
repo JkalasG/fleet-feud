@@ -17,9 +17,18 @@ export type Outcome = Side | 'draw' | 'none';
 export const sunkFraction = (score: SideScore): number =>
   score.enemyTotal > 0 ? Math.min(1, score.sunkEnemy / score.enemyTotal) : 0;
 
-/** Victoria inmediata: se hundió el 100 % de la flota rival. */
-export const isTotalVictory = (score: SideScore): boolean =>
-  score.enemyTotal > 0 && score.sunkEnemy >= score.enemyTotal;
+/**
+ * Flota rival mínima para que cuente la victoria inmediata. Sin este mínimo, con un solo barco
+ * por bando la batalla acabaría en el primer disparo del día. Valor inicial, se ajustará.
+ */
+export const MIN_FLEET_FOR_TOTAL_VICTORY = 10;
+
+/** Victoria inmediata: se hundió el 100 % de una flota rival de tamaño suficiente. */
+export const isTotalVictory = (
+  score: SideScore,
+  minFleet: number = MIN_FLEET_FOR_TOTAL_VICTORY
+): boolean =>
+  score.enemyTotal >= Math.max(1, minFleet) && score.sunkEnemy >= score.enemyTotal;
 
 /**
  * Decide el ganador al cierre.
