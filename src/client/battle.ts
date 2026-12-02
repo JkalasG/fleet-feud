@@ -83,7 +83,7 @@ export const renderBattle = ({ state, onShoot, onSpy }: BattleOptions): HTMLElem
 
   return el(
     'section',
-    'poll',
+    'battle',
     el(
       'div',
       'header',
