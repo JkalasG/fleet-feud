@@ -101,6 +101,28 @@ export type GameState = {
   result: PlayerResult | null;
 };
 
+export type LeaderRow = {
+  rank: number;
+  username: string;
+  shipName: string;
+  side: Side;
+  score: number;
+};
+
+export type LeaderTab = {
+  rows: LeaderRow[];
+  total: number;
+  /** Tu posición, aunque no estés en el top 10; null si no apareces. */
+  me: { rank: number; score: number } | null;
+};
+
+export type Leaderboard = {
+  day: string;
+  gunners: LeaderTab;
+  spies: LeaderTab;
+  survivors: LeaderTab;
+};
+
 // ---- Peticiones ----
 
 export type JoinRequest = { side: Side };
@@ -141,6 +163,8 @@ export type SpyResponse = {
 };
 
 export type ShipResponse = { type: 'ship'; ship: ShipView; state: GameState | null };
+
+export type LeaderboardResponse = { type: 'leaderboard'; board: Leaderboard };
 
 export type MoveResponse = {
   type: 'move';
