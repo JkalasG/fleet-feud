@@ -51,6 +51,7 @@ const openShipyard = (): void => {
     renderShipyard({
       name: ship?.name ?? me?.shipName ?? '',
       look: ship?.look ?? DEFAULT_LOOK,
+      xp: ship?.xp ?? 0,
       onSave: async (name, look) => {
         try {
           const response = await saveShip({ name, look });
