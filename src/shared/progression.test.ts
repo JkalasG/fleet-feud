@@ -9,13 +9,13 @@ import {
 } from './progression.ts';
 
 test('rangos por XP acumulada', () => {
-  assert.equal(rankForXp(0).name, 'Grumete');
-  assert.equal(rankForXp(99).name, 'Grumete');
-  assert.equal(rankForXp(100).name, 'Marinero');
-  assert.equal(rankForXp(599).name, 'Contramaestre');
-  assert.equal(rankForXp(600).name, 'Capitán');
+  assert.equal(rankForXp(0).name, 'Deckhand');
+  assert.equal(rankForXp(99).name, 'Deckhand');
+  assert.equal(rankForXp(100).name, 'Sailor');
+  assert.equal(rankForXp(599).name, 'Boatswain');
+  assert.equal(rankForXp(600).name, 'Captain');
   assert.equal(rankForXp(1000).level, 5);
-  assert.equal(rankForXp(99999).name, 'Almirante');
+  assert.equal(rankForXp(99999).name, 'Admiral');
 });
 
 test('bonus de racha: sin bonus el primer día y tope de 35', () => {

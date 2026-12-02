@@ -100,7 +100,7 @@ test('subir de nivel se avisa en el resultado', async () => {
   const result = await getPlayerResult(ctx, DAY, 'a2');
   assert.equal(result?.totalXp, 155);
   assert.equal(result?.level, 2);
-  assert.equal(result?.rank, 'Marinero');
+  assert.equal(result?.rank, 'Sailor');
   assert.equal(result?.leveledUp, true);
   assert.equal((await getPlayerResult(ctx, DAY, 'a3'))?.leveledUp, false);
 });
