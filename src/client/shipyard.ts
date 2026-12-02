@@ -3,6 +3,7 @@ import { rankForXp } from '../shared/progression.ts';
 import { checkShipName, MAX_SHIP_NAME, PIECES, type Piece, type ShipLook } from '../shared/ship.ts';
 import { el, toast } from './dom.ts';
 import { SHIP_COLORS } from './seaView.ts';
+import { drawShip } from './shipArt.ts';
 
 type ShipyardOptions = {
   name: string;
@@ -12,46 +13,6 @@ type ShipyardOptions = {
   /** Devuelve true si se guardó bien. */
   onSave: (name: string, look: ShipLook) => Promise<boolean>;
   onSkip: () => void;
-};
-
-const drawShip = (canvas: HTMLCanvasElement, color: string, sail: string, flag: string): void => {
-  const context = canvas.getContext('2d');
-  if (!context) return;
-  const { width, height } = canvas;
-  context.clearRect(0, 0, width, height);
-  context.fillStyle = '#13315c';
-  context.fillRect(0, height * 0.72, width, height * 0.28);
-  context.fillStyle = color;
-  context.beginPath();
-  context.moveTo(width * 0.18, height * 0.55);
-  context.lineTo(width * 0.82, height * 0.55);
-  context.lineTo(width * 0.7, height * 0.78);
-  context.lineTo(width * 0.3, height * 0.78);
-  context.closePath();
-  context.fill();
-  context.fillStyle = '#8da9c4';
-  context.fillRect(width * 0.49, height * 0.12, width * 0.02, height * 0.43);
-  context.fillStyle = '#f1f5f9';
-  context.beginPath();
-  context.moveTo(width * 0.53, height * 0.15);
-  context.lineTo(width * 0.78, height * 0.5);
-  context.lineTo(width * 0.53, height * 0.5);
-  context.closePath();
-  context.fill();
-  if (sail === 'striped') {
-    context.strokeStyle = '#e63946';
-    context.lineWidth = 3;
-    context.beginPath();
-    context.moveTo(width * 0.53, height * 0.32);
-    context.lineTo(width * 0.66, height * 0.32);
-    context.moveTo(width * 0.53, height * 0.42);
-    context.lineTo(width * 0.73, height * 0.42);
-    context.stroke();
-  }
-  if (flag === 'skull') {
-    context.fillStyle = '#111111';
-    context.fillRect(width * 0.51, height * 0.06, width * 0.1, height * 0.07);
-  }
 };
 
 export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptions): HTMLElement => {
@@ -67,11 +28,10 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
   const problem = el('p', 'problem');
   const launch = el('button', 'fire a', '⚓ LAUNCH MY SHIP');
   const preview = el('canvas', 'ship-preview');
-  preview.width = 220;
-  preview.height = 130;
+  preview.width = 320;
+  preview.height = 190;
 
-  const redraw = (): void =>
-    drawShip(preview, SHIP_COLORS[chosen.color] ?? '#ffffff', chosen.sail, chosen.flag);
+  const redraw = (): void => drawShip(preview, chosen);
 
   const validate = (): boolean => {
     counter.textContent = `${input.value.length}/${MAX_SHIP_NAME}`;
