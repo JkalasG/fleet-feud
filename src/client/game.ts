@@ -1,5 +1,6 @@
 // Controlador de la pantalla expandida: pide el estado y decide qué pantalla mostrar.
-import { ClientError, getState, join, saveShip } from './api.ts';
+import { ClientError, errorText, getState, join, saveShip } from './api.ts';
+import { context } from '@devvit/web/client';
 import { el, toast } from './dom.ts';
 import { createPlay, type Play } from './play.ts';
 import { renderPoll } from './poll.ts';
@@ -32,8 +33,22 @@ const setFlag = (name: string): void => {
 };
 
 const fail = (error: unknown): void => {
-  toast(error instanceof ClientError ? error.message : 'Something went wrong');
+  if (error instanceof ClientError && error.code === 'banned') {
+    play?.dispose();
+    play = null;
+    show(el('div', 'center-state', el('h2', '', '🚫'), el('p', 'hint', errorText(error))));
+    return;
+  }
+  toast(errorText(error));
 };
+
+const loading = (): HTMLElement =>
+  el(
+    'div',
+    'center-state',
+    el('div', 'waves', el('span', '', '🌊'), el('span', '', '⚓'), el('span', '', '🌊')),
+    el('p', 'hint', 'Loading the fleet…')
+  );
 
 const closeOverlay = (): void => {
   overlay?.remove();
@@ -115,23 +130,36 @@ function apply(next: GameState | null): void {
   }
   play?.dispose();
   play = null;
-  show(renderPoll({ state: next, onJoin }));
+  show(renderPoll({ state: next, onJoin, canPlay: Boolean(context.userId) }));
 }
+
+// Con la red caída se reintenta con espera creciente (1, 2, 4… hasta 30 s). Pedir el estado no cambia nada.
+let retryDelay = 1000;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
 async function refresh(): Promise<void> {
   try {
     apply((await getState()).state);
+    retryDelay = 1000;
   } catch (error) {
     console.error('No se pudo actualizar el estado', error);
+    if (error instanceof ClientError) return;
+    toast('Connection lost. Retrying…');
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => void refresh(), retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 30000);
   }
 }
 
 // Sin tiempo real: se consulta cada 20 s solo con el juego visible, y al volver a verlo.
 setInterval(() => {
-  if (document.visibilityState === 'visible' && play) void refresh();
+  if (document.visibilityState === 'visible' && play) show(loading());
+void refresh();
 }, POLL_MS);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') void refresh();
+  if (document.visibilityState === 'visible') show(loading());
+void refresh();
 });
 
+show(loading());
 void refresh();
