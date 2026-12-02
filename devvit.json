@@ -24,8 +24,8 @@
   "menu": {
     "items": [
       {
-        "label": "Create a new post",
-        "description": "fleet-feud",
+        "label": "Create today's battle post",
+        "description": "Fleet Feud: creates today's battle, or opens it if it already exists",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/post-create"
@@ -44,6 +44,18 @@
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install"
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-cycle": {
+        "endpoint": "/internal/scheduler/daily",
+        "cron": "0 0 * * *"
+      },
+      "hourly-bonus": {
+        "endpoint": "/internal/scheduler/hourly",
+        "cron": "0 * * * *"
+      }
+    }
   },
   "scripts": {
     "build": "vite build",
