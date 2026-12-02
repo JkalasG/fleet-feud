@@ -33,17 +33,62 @@ menu.post('/post-create', async (c) => {
   }
 });
 
-menu.post('/example-form', async (c) => {
-  return c.json<UiResponse>(
-    {
-      showForm: {
-        name: 'exampleForm',
-        form: {
-          title: 'Example form',
-          fields: [{ name: 'message', label: 'Message', type: 'string' }],
-        },
+menu.post('/replace-question', (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'replaceQuestionForm',
+      form: {
+        title: "Replace today's question",
+        description: 'Format: Question | 🍍 Option A | 🚫 Option B',
+        acceptLabel: 'Replace',
+        fields: [{ name: 'line', label: 'Question | Option A | Option B', type: 'string', required: true }],
       },
     },
-    200
-  );
-});
+  })
+);
+
+menu.post('/rename-ship', (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'renameShipForm',
+      form: {
+        title: 'Rename a ship',
+        acceptLabel: 'Rename',
+        fields: [
+          { name: 'username', label: 'Reddit username', type: 'string', required: true },
+          { name: 'name', label: 'New ship name (max 20)', type: 'string', required: true },
+        ],
+      },
+    },
+  })
+);
+
+menu.post('/ban-user', (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'banUserForm',
+      form: {
+        title: 'Ban user from Fleet Feud',
+        acceptLabel: 'Apply',
+        fields: [
+          { name: 'username', label: 'Reddit username', type: 'string', required: true },
+          { name: 'undo', label: 'Let this user play again instead', type: 'boolean' },
+        ],
+      },
+    },
+  })
+);
+
+menu.post('/add-questions', (c) =>
+  c.json<UiResponse>({
+    showForm: {
+      name: 'addQuestionsForm',
+      form: {
+        title: 'Add questions to the list',
+        description: 'One per line: Question | 🍍 Option A | 🚫 Option B',
+        acceptLabel: 'Add',
+        fields: [{ name: 'questions', label: 'Questions', type: 'paragraph', required: true }],
+      },
+    },
+  })
+);
