@@ -50,12 +50,14 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
   let last: BoardData | null = null;
   let listener: (mode: SeaMode) => void = () => undefined;
   let generation = 0;
+  let lastSignature = '';
 
   const mount = (view: SeaView, next: SeaMode): void => {
     current?.dispose();
     current = view;
     mode = next;
     host.replaceChildren(view.element);
+    lastSignature = '';
     if (last) view.draw(last);
     listener(next);
   };
@@ -71,7 +73,7 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
     try {
       const { createScene } = await import('./scene3d.ts');
       if (ticket !== generation) return;
-      mount(createScene({ onSelect }), '3d');
+      mount(createScene({ onSelect, onLost: show2d }), '3d');
     } catch (error) {
       console.error('No se pudo iniciar la escena 3D', error);
       show2d();
@@ -85,6 +87,10 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
   return {
     element: host,
     draw: (data) => {
+      // Si nada cambió (por ejemplo, el sondeo devolvió lo mismo) no se repinta.
+      const signature = JSON.stringify(data);
+      if (signature === lastSignature && current) return;
+      lastSignature = signature;
       last = data;
       current?.draw(data);
     },
