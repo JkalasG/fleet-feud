@@ -8,6 +8,8 @@ export type Poll = {
   optionB: string;
   emojiA: string;
   emojiB: string;
+  /** Usuario de Reddit que propuso la pregunta, si vino de la comunidad. */
+  suggestedBy?: string;
 };
 
 export const POLLS: readonly Poll[] = [
