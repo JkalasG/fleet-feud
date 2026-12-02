@@ -7,9 +7,11 @@ import { el, formatTimeLeft } from './dom.ts';
 type PollOptions = {
   state: GameState;
   onJoin: (side: Side) => Promise<void>;
+  /** Falso si no hay sesión de Reddit: se ve la encuesta, pero no se puede jugar. */
+  canPlay: boolean;
 };
 
-export const renderPoll = ({ state, onJoin }: PollOptions): HTMLElement => {
+export const renderPoll = ({ state, onJoin, canPlay }: PollOptions): HTMLElement => {
   const { battle, now } = state;
   let selected: Side | null = null;
 
@@ -38,6 +40,8 @@ export const renderPoll = ({ state, onJoin }: PollOptions): HTMLElement => {
 
   const cardA = card('A');
   const cardB = card('B');
+  cardA.disabled = !canPlay;
+  cardB.disabled = !canPlay;
 
   const select = (side: Side): void => {
     selected = side;
@@ -74,6 +78,10 @@ export const renderPoll = ({ state, onJoin }: PollOptions): HTMLElement => {
     battle.suggestedBy ? el('p', 'hint', `suggested by u/${battle.suggestedBy}`) : '',
     el('div', 'cards', cardA, cardB),
     confirm,
-    el('p', 'hint', "Your ship joins the side you pick. You can't switch today.")
+    el(
+      'p',
+      'hint',
+      canPlay ? "Your ship joins the side you pick. You can't switch today." : 'Log in to Reddit to play'
+    )
   );
 };
