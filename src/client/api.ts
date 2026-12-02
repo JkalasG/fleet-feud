@@ -4,6 +4,7 @@ import type {
   CellRequest,
   JoinRequest,
   JoinResponse,
+  LeaderboardResponse,
   MoveResponse,
   ShipRequest,
   ShipResponse,
@@ -42,3 +43,4 @@ export const shoot = (request: CellRequest) => call<ShootResponse>('/shoot', req
 export const spy = (request: CellRequest) => call<SpyResponse>('/spy', request);
 export const move = (request: CellRequest) => call<MoveResponse>('/move', request);
 export const saveShip = (request: ShipRequest) => call<ShipResponse>('/ship', request);
+export const getLeaderboard = () => call<LeaderboardResponse>('/leaderboard');
