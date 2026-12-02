@@ -8,6 +8,10 @@ export const keys = {
   postDay: (postId: string) => `ff:post:${postId}`,
   /** Encuesta forzada por moderadores para un día. */
   pollOverride: (day: string) => `ff:poll-override:${day}`,
+  /** Días ya cerrados cuyo comentario resumen aún no se ha podido publicar. */
+  pendingComments: 'ff:pending-comments',
+  /** Bloqueo mientras se crea el post de un día, para no publicar dos veces. */
+  creating: (day: string) => `ff:creating:${day}`,
   /** Usuarios excluidos del juego por moderadores. */
   banned: 'ff:banned',
 
