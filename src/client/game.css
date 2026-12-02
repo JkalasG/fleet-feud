@@ -267,6 +267,19 @@ body {
   font-size: 14px;
 }
 
+.piece.on {
+  background: var(--text);
+  color: var(--sea-deep);
+}
+
+.locked-swatch {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: 16px;
+  opacity: 0.45;
+}
+
 .piece.locked {
   background: var(--sea);
   color: var(--text-dim);
