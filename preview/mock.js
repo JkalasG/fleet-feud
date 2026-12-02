@@ -76,3 +76,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 window.addEventListener('error', (e) => { const p = document.createElement('pre'); p.id = 'err'; p.textContent = String(e.message) + ' @' + e.filename + ':' + e.lineno; document.body.append(p); });
 window.addEventListener('unhandledrejection', (e) => { const p = document.createElement('pre'); p.id = 'err'; p.textContent = 'rej ' + String(e.reason && (e.reason.stack || e.reason)); document.body.append(p); });
 for (const level of ['error', 'warn']) { const orig = console[level].bind(console); console[level] = (...a) => { orig(...a); const p = document.createElement('pre'); p.id = 'err'; p.textContent = level + ': ' + a.map(String).join(' '); document.body.append(p); }; }
+// Práctica: ?act=practice abre el modo; ?act=practice-shoot además dispara varias veces.
+(async () => {
+  const act = q.get('act') ?? '';
+  if (!act.startsWith('practice')) return;
+  for (let i = 0; i < 40; i += 1) {
+    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('👻'));
+    if (b) { b.click(); break; }
+    await sleep(250);
+  }
+  await sleep(800);
+  document.querySelector('.hint-ok')?.click();
+  if (act !== 'practice-shoot') return;
+  for (let i = 0; i < 4; i += 1) {
+    const canvas = document.querySelector('.board-wrap canvas');
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = rect.width / 10;
+    for (const type of ['pointerdown', 'pointerup', 'click']) canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: rect.left + (i * 2 + 0.5) * px, clientY: rect.top + (i + 0.5) * px, pointerId: 1 }));
+    await sleep(200);
+    document.querySelector('.fire')?.click();
+    document.title += ' s' + i + '@' + Math.round(performance.now());
+    await sleep(1800);
+    document.title += ' e' + i + ':' + (document.querySelector('.fire')?.textContent ?? '?');
+  }
+})();
