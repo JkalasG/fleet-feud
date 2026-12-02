@@ -7,17 +7,18 @@ const MIN_CELL = 18;
 const MAX_CELL = 56;
 
 const COLORS = {
-  sea: '#13315c',
-  grid: '#1c4272',
-  fog: 'rgba(201, 214, 227, 0.35)',
-  scan: 'rgba(155, 93, 229, 0.25)',
-  hit: '#ffc93c',
-  water: '#f1f5f9',
-  spy: '#9b5de5',
+  sea: '#0e4654',
+  seaDeep: '#08202b',
+  grid: 'rgba(233, 247, 242, 0.1)',
+  fog: 'rgba(233, 247, 242, 0.14)',
+  scan: 'rgba(183, 148, 246, 0.3)',
+  hit: '#ffd23f',
+  water: '#e9f7f2',
+  spy: '#b794f6',
   dim: 'rgba(0, 0, 0, 0.5)',
   preview: 'rgba(255, 255, 255, 0.28)',
-  selected: '#ffffff',
-  alert: '#e63946',
+  selected: '#ffd23f',
+  alert: '#ff4d6d',
 };
 
 // La casilla se ajusta al espacio libre (ancho y alto), así el mar siempre se ve entero.
@@ -80,7 +81,10 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
     canvas.style.height = `${side}px`;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
 
-    context.fillStyle = COLORS.sea;
+    const gradient = context.createLinearGradient(0, 0, 0, side);
+    gradient.addColorStop(0, COLORS.sea);
+    gradient.addColorStop(1, COLORS.seaDeep);
+    context.fillStyle = gradient;
     context.fillRect(0, 0, side, side);
 
     if (data.fog) {
@@ -89,7 +93,7 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
       for (let x = 0; x < data.size; x += 1) {
         for (let y = 0; y < data.size; y += 1) {
           const cell = { x, y };
-          if (!known.has(cellKey(cell))) fillCell(cell, COLORS.fog, 1);
+          if (!known.has(cellKey(cell))) fillCell(cell, (x + y) % 2 === 0 ? COLORS.fog : 'rgba(233, 247, 242, 0.08)', 1);
           else if (scanned.has(cellKey(cell))) fillCell(cell, COLORS.scan, 1);
         }
       }
@@ -108,11 +112,12 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
 
     for (const cell of data.waters) dot(cell, COLORS.water, px * 0.12);
     for (const cell of data.hits) {
-      fillCell(cell, COLORS.hit, 3);
-      dot(cell, '#0b2545', px * 0.14);
+      dot(cell, 'rgba(255, 210, 63, 0.3)', px * 0.46);
+      dot(cell, COLORS.hit, px * 0.28);
+      dot(cell, '#06171f', px * 0.1);
     }
     for (const cell of data.spotted) {
-      fillCell(cell, COLORS.spy, 3);
+      dot(cell, COLORS.spy, px * 0.34);
       dot(cell, '#ffffff', px * 0.14);
     }
     for (const ally of data.allies) {
@@ -143,7 +148,7 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
   // Sin 3D la animación es un destello de las casillas afectadas.
   const play = (effect: SeaEffect): Promise<void> => {
     if (effect.kind === 'move') return Promise.resolve();
-    const color = effect.kind === 'scan' ? 'rgba(155, 93, 229, 0.6)' : 'rgba(255, 201, 60, 0.6)';
+    const color = effect.kind === 'scan' ? 'rgba(183, 148, 246, 0.6)' : 'rgba(255, 210, 63, 0.6)';
     flash = { cells: effect.cells, color };
     paint();
     return new Promise((resolve) => {
