@@ -215,12 +215,12 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       share.addEventListener('click', async () => {
         const url = context.postId
           ? `https://www.reddit.com/comments/${context.postId.replace('t3_', '')}`
-          : window.location.href;
+          : '';
         try {
           await navigator.clipboard.writeText(url);
           toast(tr('Link copied! Invite a friend 🚢', '¡Enlace copiado! Invita a un amigo 🚢'));
         } catch {
-          toast(url);
+          toast(url || tr('Copy the link from the address bar', 'Copia el enlace de la barra de direcciones'));
         }
       });
       panel.replaceChildren(el('p', 'status', tr('Waiting for the other side… Invite a friend!', 'Esperando al otro bando… ¡Invita a un amigo!')), share);
