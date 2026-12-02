@@ -1,24 +1,20 @@
 // Pantalla 2: crear o editar el barco (nombre y piezas). Las piezas bloqueadas se desbloquean con rango.
-import { BASIC_PIECES, checkShipName, MAX_SHIP_NAME, type ShipLook } from '../shared/ship.ts';
+import { rankForXp } from '../shared/progression.ts';
+import { checkShipName, MAX_SHIP_NAME, PIECES, type Piece, type ShipLook } from '../shared/ship.ts';
 import { el, toast } from './dom.ts';
 import { SHIP_COLORS } from './seaView.ts';
 
 type ShipyardOptions = {
   name: string;
   look: ShipLook;
+  /** XP del jugador: decide qué piezas están desbloqueadas. */
+  xp: number;
   /** Devuelve true si se guardó bien. */
   onSave: (name: string, look: ShipLook) => Promise<boolean>;
   onSkip: () => void;
 };
 
-/** Piezas que existen pero aún no se pueden usar (se muestran con candado). */
-const LOCKED = {
-  hull: [{ label: 'Frigate', level: 4 }],
-  sail: [{ label: 'Striped', level: 2 }],
-  flag: [{ label: 'Skull', level: 5 }],
-} as const;
-
-const drawShip = (canvas: HTMLCanvasElement, color: string): void => {
+const drawShip = (canvas: HTMLCanvasElement, color: string, sail: string, flag: string): void => {
   const context = canvas.getContext('2d');
   if (!context) return;
   const { width, height } = canvas;
@@ -42,10 +38,25 @@ const drawShip = (canvas: HTMLCanvasElement, color: string): void => {
   context.lineTo(width * 0.53, height * 0.5);
   context.closePath();
   context.fill();
+  if (sail === 'striped') {
+    context.strokeStyle = '#e63946';
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(width * 0.53, height * 0.32);
+    context.lineTo(width * 0.66, height * 0.32);
+    context.moveTo(width * 0.53, height * 0.42);
+    context.lineTo(width * 0.73, height * 0.42);
+    context.stroke();
+  }
+  if (flag === 'skull') {
+    context.fillStyle = '#111111';
+    context.fillRect(width * 0.51, height * 0.06, width * 0.1, height * 0.07);
+  }
 };
 
-export const renderShipyard = ({ name, look, onSave, onSkip }: ShipyardOptions): HTMLElement => {
-  let color = look.color;
+export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptions): HTMLElement => {
+  const rank = rankForXp(xp);
+  const chosen: ShipLook = { ...look };
 
   const input = el('input', 'name-input');
   input.value = name;
@@ -58,6 +69,9 @@ export const renderShipyard = ({ name, look, onSave, onSkip }: ShipyardOptions):
   const preview = el('canvas', 'ship-preview');
   preview.width = 220;
   preview.height = 130;
+
+  const redraw = (): void =>
+    drawShip(preview, SHIP_COLORS[chosen.color] ?? '#ffffff', chosen.sail, chosen.flag);
 
   const validate = (): boolean => {
     counter.textContent = `${input.value.length}/${MAX_SHIP_NAME}`;
@@ -74,33 +88,36 @@ export const renderShipyard = ({ name, look, onSave, onSkip }: ShipyardOptions):
   };
   input.addEventListener('input', validate);
 
-  const swatches = BASIC_PIECES.color.map((option) => {
-    const swatch = el('button', 'swatch');
-    swatch.style.background = SHIP_COLORS[option] ?? '#ffffff';
-    swatch.setAttribute('aria-label', option);
-    swatch.addEventListener('click', () => {
-      color = option;
-      for (const other of swatches) other.classList.toggle('on', other === swatch);
-      drawShip(preview, SHIP_COLORS[option] ?? '#ffffff');
-    });
-    swatch.classList.toggle('on', option === color);
-    return swatch;
-  });
-
-  const lockedRow = (title: string, pieces: readonly { label: string; level: number }[]): HTMLElement => {
-    const row = el('div', 'piece-row', el('span', 'piece-title', title));
-    for (const piece of pieces) {
-      const lock = el('button', 'piece locked', `🔒 ${piece.label}`);
-      lock.addEventListener('click', () => toast(`Unlocks at Rank ${piece.level}`));
-      row.append(lock);
+  // Una fila por tipo de pieza; las bloqueadas llevan candado y avisan de qué rango las abre.
+  const row = (slot: keyof ShipLook, title: string): HTMLElement => {
+    const holder = el('div', 'piece-row', el('span', 'piece-title', title));
+    const buttons = new Map<string, HTMLButtonElement>();
+    const refresh = (): void => {
+      for (const [id, button] of buttons) button.classList.toggle('on', id === chosen[slot]);
+    };
+    for (const piece of PIECES[slot]) {
+      const unlocked = piece.level <= rank.level;
+      const button = pieceButton(slot, piece, unlocked);
+      button.addEventListener('click', () => {
+        if (!unlocked) {
+          toast(`Unlocks at Rank ${piece.level}`);
+          return;
+        }
+        chosen[slot] = piece.id;
+        refresh();
+        redraw();
+      });
+      buttons.set(piece.id, button);
+      holder.append(button);
     }
-    return row;
+    refresh();
+    return holder;
   };
 
   launch.addEventListener('click', async () => {
     if (!validate()) return;
     launch.disabled = true;
-    const saved = await onSave(input.value, { ...look, color });
+    const saved = await onSave(input.value, chosen);
     if (!saved) launch.disabled = false;
   });
 
@@ -108,7 +125,7 @@ export const renderShipyard = ({ name, look, onSave, onSkip }: ShipyardOptions):
   skip.addEventListener('click', onSkip);
 
   validate();
-  drawShip(preview, SHIP_COLORS[color] ?? '#ffffff');
+  redraw();
 
   return el(
     'section',
@@ -117,10 +134,20 @@ export const renderShipyard = ({ name, look, onSave, onSkip }: ShipyardOptions):
     preview,
     el('div', 'name-row', el('label', '', 'Name'), input, counter),
     problem,
-    el('div', 'piece-row', el('span', 'piece-title', 'Color'), ...swatches),
-    lockedRow('Hull', LOCKED.hull),
-    lockedRow('Sail', LOCKED.sail),
-    lockedRow('Flag', LOCKED.flag),
+    row('color', 'Color'),
+    row('hull', 'Hull'),
+    row('sail', 'Sail'),
+    row('flag', 'Flag'),
     launch
   );
+};
+
+const pieceButton = (slot: keyof ShipLook, piece: Piece, unlocked: boolean): HTMLButtonElement => {
+  if (slot === 'color') {
+    const swatch = el('button', `swatch${unlocked ? '' : ' locked-swatch'}`, unlocked ? '' : '🔒');
+    swatch.style.background = SHIP_COLORS[piece.id] ?? '#ffffff';
+    swatch.setAttribute('aria-label', unlocked ? piece.label : `${piece.label} (locked)`);
+    return swatch;
+  }
+  return el('button', `piece${unlocked ? '' : ' locked'}`, unlocked ? piece.label : `🔒 ${piece.label}`);
 };
