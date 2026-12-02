@@ -1,0 +1,659 @@
+// Escena 3D del mar con three.js. Se carga solo al abrir el juego (import dinámico).
+// Reglas de rendimiento: instancing, pocos materiales, sin sombras, dibujar solo cuando hace falta,
+// pausa con la pestaña oculta y bajada automática de calidad (si va mal, el llamador pasa al 2D).
+import {
+  AmbientLight,
+  BoxGeometry,
+  BufferGeometry,
+  Color,
+  ConeGeometry,
+  CylinderGeometry,
+  DirectionalLight,
+  Float32BufferAttribute,
+  InstancedMesh,
+  LineBasicMaterial,
+  LineSegments,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  Object3D,
+  PerspectiveCamera,
+  Plane,
+  PlaneGeometry,
+  Points,
+  PointsMaterial,
+  Raycaster,
+  RingGeometry,
+  Scene,
+  SphereGeometry,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+import { cellKey, type Cell } from '../shared/sea.ts';
+import { el } from './dom.ts';
+import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
+
+const TILT = (55 * Math.PI) / 180;
+const MAX_PARTICLES = 200;
+const SLOW_FPS = 40;
+const DEGRADE_AFTER_MS = 3000;
+const MAP_SIZE = 96;
+
+type SceneOptions = {
+  onSelect: (cell: Cell) => void;
+  /** Se llama si la escena no consigue fluidez ni bajando la calidad. */
+  onPoor: () => void;
+};
+
+type Anim = { update: (now: number) => boolean };
+
+const centerOf = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 0.5);
+
+export const createScene = ({ onSelect, onPoor }: SceneOptions): SeaView => {
+  const renderer = new WebGLRenderer({
+    antialias: window.devicePixelRatio < 2,
+    powerPreference: 'low-power',
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x0b2545);
+  const canvas = renderer.domElement;
+  canvas.style.touchAction = 'none';
+
+  const wrap = el('div', 'scene-wrap');
+  const minimap = el('canvas', 'minimap');
+  minimap.width = MAP_SIZE;
+  minimap.height = MAP_SIZE;
+  wrap.append(canvas, minimap);
+
+  const scene = new Scene();
+  scene.add(new AmbientLight(0xffffff, 1.6));
+  const sun = new DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-4, 10, 6);
+  scene.add(sun);
+
+  const camera = new PerspectiveCamera(45, 1, 0.5, 400);
+  const target = new Vector3(5, 0, 5);
+  let distance = 14;
+  let size = 10;
+
+  const disposables: { dispose: () => void }[] = [];
+  const track = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  // ---- Materiales y geometrías compartidos ----
+  const flat = (color: number, opacity = 1): MeshBasicMaterial =>
+    track(new MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }));
+  const shipMaterial = track(new MeshLambertMaterial({ color: 0xffffff }));
+  const tileGeometry = track(new BoxGeometry(0.96, 0.04, 0.96));
+  const hullGeometry = track(new BoxGeometry(0.34, 0.16, 0.8));
+  hullGeometry.translate(0, 0.16, 0);
+  const sailGeometry = track(new BoxGeometry(0.04, 0.5, 0.32));
+  sailGeometry.translate(0, 0.5, -0.05);
+  const dropGeometry = track(new CylinderGeometry(0.13, 0.13, 0.04, 10));
+  const flameGeometry = track(new ConeGeometry(0.17, 0.42, 6));
+  flameGeometry.translate(0, 0.45, 0);
+  const waterMaterial = track(new MeshLambertMaterial({ color: 0x13315c }));
+  const gridMaterial = track(
+    new LineBasicMaterial({ color: 0x8da9c4, transparent: true, opacity: 0.35 })
+  );
+
+  let water: Mesh | null = null;
+  let grid: LineSegments | null = null;
+
+  // Capas con instancing; se recrean cuando cambia el tamaño del mar.
+  type Layers = {
+    fog: InstancedMesh;
+    scan: InstancedMesh;
+    dim: InstancedMesh;
+    preview: InstancedMesh;
+    drops: InstancedMesh;
+    flames: InstancedMesh;
+    hulls: InstancedMesh;
+    sails: InstancedMesh;
+  };
+  let layers: Layers | null = null;
+
+  const makeLayer = (geometry: BufferGeometry, material: Material, capacity: number): InstancedMesh => {
+    const mesh = new InstancedMesh(geometry, material, capacity);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return mesh;
+  };
+
+  const disposeSea = (): void => {
+    for (const item of [water, grid]) {
+      if (!item) continue;
+      scene.remove(item);
+      item.geometry.dispose();
+    }
+    if (layers) {
+      for (const mesh of Object.values(layers)) {
+        scene.remove(mesh);
+        mesh.dispose();
+      }
+    }
+  };
+
+  const buildSea = (next: number): void => {
+    disposeSea();
+    size = next;
+
+    const segments = Math.min(next, 32);
+    const plane = new PlaneGeometry(next, next, segments, segments);
+    plane.rotateX(-Math.PI / 2);
+    plane.translate(next / 2, 0, next / 2);
+    water = new Mesh(plane, waterMaterial);
+    scene.add(water);
+
+    // Toda la cuadrícula es una sola geometría de líneas.
+    const lines: number[] = [];
+    for (let i = 0; i <= next; i += 1) {
+      lines.push(i, 0.03, 0, i, 0.03, next, 0, 0.03, i, next, 0.03, i);
+    }
+    const gridGeometry = new BufferGeometry();
+    gridGeometry.setAttribute('position', new Float32BufferAttribute(lines, 3));
+    grid = new LineSegments(gridGeometry, gridMaterial);
+    scene.add(grid);
+
+    const cap = next * next + 4;
+    layers = {
+      fog: makeLayer(tileGeometry, flat(0xc9d6e3, 0.45), cap),
+      scan: makeLayer(tileGeometry, flat(0x9b5de5, 0.3), cap),
+      dim: makeLayer(tileGeometry, flat(0x000000, 0.55), cap),
+      preview: makeLayer(tileGeometry, flat(0xffffff, 0.35), cap),
+      drops: makeLayer(dropGeometry, flat(0xf1f5f9), cap),
+      flames: makeLayer(flameGeometry, flat(0xffc93c), cap),
+      hulls: makeLayer(hullGeometry, shipMaterial, cap),
+      sails: makeLayer(sailGeometry, shipMaterial, cap),
+    };
+    layers.fog.position.y = 0.1;
+    layers.scan.position.y = 0.11;
+    layers.dim.position.y = 0.2;
+    layers.preview.position.y = 0.15;
+  };
+
+  // ---- Marcadores sueltos ----
+  const selectionMaterial = track(new MeshBasicMaterial({ color: 0xffffff, wireframe: true }));
+  const selection = new Mesh(track(new BoxGeometry(0.98, 0.3, 0.98)), selectionMaterial);
+  selection.visible = false;
+  scene.add(selection);
+  const ringMaterial = track(new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+  const ring = new Mesh(track(new RingGeometry(0.5, 0.58, 24)), ringMaterial);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.07;
+  ring.visible = false;
+  scene.add(ring);
+  const projectile = new Mesh(track(new SphereGeometry(0.16, 8, 6)), flat(0xffc93c));
+  projectile.visible = false;
+  scene.add(projectile);
+
+  // ---- Partículas: un conjunto fijo que se reutiliza ----
+  const particlePositions = new Float32BufferAttribute(new Float32Array(MAX_PARTICLES * 3), 3);
+  const particleGeometry = track(new BufferGeometry());
+  particleGeometry.setAttribute('position', particlePositions);
+  for (let i = 0; i < MAX_PARTICLES; i += 1) particlePositions.setY(i, -10);
+  const particleMaterial = track(new PointsMaterial({ color: 0xffffff, size: 0.18, transparent: true }));
+  const particles = new Points(particleGeometry, particleMaterial);
+  particles.frustumCulled = false;
+  scene.add(particles);
+  const velocity = new Float32Array(MAX_PARTICLES * 3);
+  const life = new Float32Array(MAX_PARTICLES);
+  let particleCursor = 0;
+
+  const burst = (at: Vector3, count: number, upward: number): void => {
+    for (let i = 0; i < count; i += 1) {
+      const slot = particleCursor;
+      particleCursor = (particleCursor + 1) % MAX_PARTICLES;
+      particlePositions.setXYZ(slot, at.x, 0.3, at.z);
+      velocity[slot * 3] = (Math.random() - 0.5) * 2.4;
+      velocity[slot * 3 + 1] = upward * (0.6 + Math.random());
+      velocity[slot * 3 + 2] = (Math.random() - 0.5) * 2.4;
+      life[slot] = 0.7 + Math.random() * 0.3;
+    }
+  };
+
+  // ---- Estado ----
+  const anims: Anim[] = [];
+  let moving: { from: Cell; to: Cell } | null = null;
+  let data: BoardData | null = null;
+  let quality = 0;
+  let disposed = false;
+  let raf = 0;
+  let lastWave = 0;
+  const frameTimes: number[] = [];
+
+  // ---- Cámara ----
+  const raycaster = new Raycaster();
+  const seaPlane = new Plane(new Vector3(0, 1, 0), 0);
+
+  const pointOnSea = (ndc: Vector2): Vector3 | null => {
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.ray.intersectPlane(seaPlane, new Vector3());
+  };
+
+  const mapContext = minimap.getContext('2d');
+  const drawMinimap = (): void => {
+    if (!mapContext || !data) return;
+    const scale = MAP_SIZE / size;
+    mapContext.fillStyle = '#0b2545';
+    mapContext.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+    const mark = (cells: Cell[], color: string): void => {
+      mapContext.fillStyle = color;
+      for (const cell of cells) {
+        mapContext.fillRect(cell.x * scale, cell.y * scale, Math.max(2, scale), Math.max(2, scale));
+      }
+    };
+    mark(data.waters, '#f1f5f9');
+    mark(data.hits, '#ffc93c');
+    mark(data.spotted, '#9b5de5');
+    mark(data.allies, SIDE_COLORS[data.side]);
+    if (data.mine) mark([data.mine], '#ffffff');
+
+    // Rectángulo con la zona que se está viendo.
+    const corners = [new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1)];
+    mapContext.strokeStyle = '#ffffff';
+    mapContext.lineWidth = 1.5;
+    mapContext.beginPath();
+    corners.forEach((corner, index) => {
+      const point = pointOnSea(corner) ?? target;
+      const x = Math.min(Math.max(point.x, 0), size) * scale;
+      const y = Math.min(Math.max(point.z, 0), size) * scale;
+      if (index === 0) mapContext.moveTo(x, y);
+      else mapContext.lineTo(x, y);
+    });
+    mapContext.closePath();
+    mapContext.stroke();
+  };
+
+  const requestLoop = (): void => {
+    if (!raf && !disposed) raf = requestAnimationFrame(step);
+  };
+
+  const placeCamera = (): void => {
+    distance = Math.min(Math.max(distance, 5), size * 1.5 + 6);
+    target.x = Math.min(Math.max(target.x, 0), size);
+    target.z = Math.min(Math.max(target.z, 0), size);
+    camera.position.set(target.x, distance * Math.sin(TILT), target.z + distance * Math.cos(TILT));
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    drawMinimap();
+    requestLoop();
+  };
+
+  const fitView = (): void => {
+    target.set(size / 2, 0, size / 2);
+    distance = Math.min(size * 1.5 + 6, Math.max(size * 0.9, 10));
+    placeCamera();
+  };
+
+  // ---- Entrada: un dedo arrastra, dos hacen zoom, un toque selecciona, doble toque acerca ----
+  const pointers = new Map<number, { x: number; y: number }>();
+  let moved = 0;
+  let pinch = 0;
+  let lastTap = 0;
+
+  const onDown = (event: PointerEvent): void => {
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 1) moved = 0;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    }
+  };
+
+  const onMove = (event: PointerEvent): void => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const next = { x: event.clientX, y: event.clientY };
+    pointers.set(event.pointerId, next);
+    if (pointers.size === 1) {
+      const dx = next.x - previous.x;
+      const dy = next.y - previous.y;
+      moved += Math.abs(dx) + Math.abs(dy);
+      const unit = (2 * distance * Math.tan((camera.fov * Math.PI) / 360)) / canvas.clientHeight;
+      target.x -= dx * unit;
+      target.z -= (dy * unit) / Math.sin(TILT);
+      placeCamera();
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      if (!a || !b) return;
+      const current = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0 && current > 0) distance *= pinch / current;
+      pinch = current;
+      moved = 99;
+      placeCamera();
+    }
+  };
+
+  const onUp = (event: PointerEvent): void => {
+    const single = pointers.size === 1;
+    pointers.delete(event.pointerId);
+    if (!single || moved > 8) return;
+    const rect = canvas.getBoundingClientRect();
+    const point = pointOnSea(
+      new Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      )
+    );
+    if (!point) return;
+    const cell = { x: Math.floor(point.x), y: Math.floor(point.z) };
+    if (cell.x < 0 || cell.y < 0 || cell.x >= size || cell.y >= size) return;
+    const now = performance.now();
+    if (now - lastTap < 300) {
+      target.set(cell.x + 0.5, 0, cell.y + 0.5);
+      distance = 8;
+      placeCamera();
+    }
+    lastTap = now;
+    onSelect(cell);
+  };
+
+  const onWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    distance *= Math.exp(event.deltaY * 0.001);
+    placeCamera();
+  };
+
+  const onMinimap = (event: PointerEvent): void => {
+    const rect = minimap.getBoundingClientRect();
+    target.set(
+      ((event.clientX - rect.left) / rect.width) * size,
+      0,
+      ((event.clientY - rect.top) / rect.height) * size
+    );
+    placeCamera();
+  };
+
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+  minimap.addEventListener('pointerdown', onMinimap);
+
+  // ---- Dibujo de los datos ----
+  const dummy = new Object3D();
+  const tint = new Color();
+
+  const fill = (mesh: InstancedMesh, cells: Cell[], y = 0): void => {
+    cells.forEach((cell, index) => {
+      dummy.position.set(cell.x + 0.5, y, cell.y + 0.5);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.count = cells.length;
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean };
+
+  const draw = (next: BoardData): void => {
+    if (disposed) return;
+    data = next;
+    if (next.size !== size || !layers) {
+      buildSea(next.size);
+      fitView();
+    }
+    if (!layers) return;
+
+    const known = new Set([...next.hits, ...next.waters, ...next.scanned].map(cellKey));
+    const unknown: Cell[] = [];
+    if (next.fog) {
+      for (let x = 0; x < next.size; x += 1) {
+        for (let y = 0; y < next.size; y += 1) {
+          if (!known.has(cellKey({ x, y }))) unknown.push({ x, y });
+        }
+      }
+    }
+    fill(layers.fog, unknown);
+    fill(layers.scan, next.fog ? next.scanned : []);
+    fill(layers.dim, next.dim);
+    fill(layers.preview, next.preview);
+    fill(layers.drops, next.waters, 0.1);
+    fill(layers.flames, next.hits);
+
+    // Barcos: aliados, avistados, restos y el mío. Un InstancedMesh de cascos y otro de velas.
+    const ships: Ship[] = [];
+    for (const ally of next.allies) {
+      ships.push({
+        cell: ally,
+        color: ally.alive ? SIDE_COLORS[next.side] : '#555555',
+        scale: 0.85,
+        sunk: !ally.alive,
+      });
+    }
+    for (const cell of next.spotted) ships.push({ cell, color: '#9b5de5', scale: 1, sunk: false });
+    for (const cell of next.hits) ships.push({ cell, color: '#3d3d3d', scale: 0.9, sunk: true });
+    if (next.mine) {
+      ships.push({
+        cell: moving ? moving.from : next.mine,
+        color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
+        scale: 1.25,
+        sunk: false,
+      });
+    }
+    ships.forEach((ship, index) => {
+      dummy.position.set(ship.cell.x + 0.5, ship.sunk ? -0.08 : 0, ship.cell.y + 0.5);
+      dummy.rotation.set(0, ship.sunk ? 0.6 : 0, ship.sunk ? 0.35 : 0);
+      dummy.scale.setScalar(ship.scale);
+      dummy.updateMatrix();
+      layers?.hulls.setMatrixAt(index, dummy.matrix);
+      layers?.sails.setMatrixAt(index, dummy.matrix);
+      layers?.hulls.setColorAt(index, tint.set(ship.color));
+      layers?.sails.setColorAt(index, tint.set(ship.sunk ? '#222222' : '#f1f5f9'));
+    });
+    for (const mesh of [layers.hulls, layers.sails]) {
+      mesh.count = ships.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+
+    selection.visible = next.selected !== null;
+    if (next.selected) {
+      selection.position.copy(centerOf(next.selected)).setY(0.15);
+      selectionMaterial.color.set(SIDE_COLORS[next.side]);
+    }
+    ring.visible = next.mine !== null;
+    if (next.mine && !moving) ring.position.copy(centerOf(next.mine)).setY(0.07);
+    ringMaterial.color.set(next.mineSpotted ? '#e63946' : '#ffffff');
+    drawMinimap();
+    requestLoop();
+  };
+
+  // ---- Efectos: disparo, escaneo y movimiento ----
+  const play = (effect: SeaEffect): Promise<void> => {
+    if (disposed) return Promise.resolve();
+    const begin = performance.now();
+
+    if (effect.kind === 'move') {
+      moving = { from: effect.from, to: effect.to };
+      return new Promise((resolve) => {
+        anims.push({
+          update: (now) => {
+            const t = Math.min((now - begin) / 1000, 1);
+            ring.position.set(
+              effect.from.x + 0.5 + (effect.to.x - effect.from.x) * t,
+              0.07,
+              effect.from.y + 0.5 + (effect.to.y - effect.from.y) * t
+            );
+            if (t < 1) return true;
+            moving = null;
+            resolve();
+            return false;
+          },
+        });
+        requestLoop();
+      });
+    }
+
+    // Con la calidad rebajada se omiten las animaciones.
+    if (quality >= 1) return Promise.resolve();
+    if (effect.kind === 'scan') {
+      const area = effect.cells;
+      return new Promise((resolve) => {
+        const wave = new Mesh(track(new RingGeometry(0.9, 1, 32)), flat(0x9b5de5, 0.8));
+        wave.rotation.x = -Math.PI / 2;
+        const middle = area[Math.floor(area.length / 2)];
+        if (middle) wave.position.copy(centerOf(middle)).setY(0.25);
+        scene.add(wave);
+        anims.push({
+          update: (now) => {
+            const t = Math.min((now - begin) / 1500, 1);
+            wave.scale.setScalar(0.5 + t * 4);
+            if (t < 1) return true;
+            scene.remove(wave);
+            resolve();
+            return false;
+          },
+        });
+        requestLoop();
+      });
+    }
+
+    const cells = effect.cells;
+    return new Promise((resolve) => {
+      const flight = 800;
+      const stagger = 40;
+      const exploded = new Set<number>();
+      anims.push({
+        update: (now) => {
+          const elapsed = now - begin;
+          let flying = false;
+          cells.forEach((cell, index) => {
+            const t = (elapsed - index * stagger) / flight;
+            if (t >= 0 && t < 1) {
+              // Proyectil en arco que cae sobre la casilla.
+              flying = true;
+              const end = centerOf(cell);
+              projectile.position.set(end.x, 0.3 + 6 * 4 * t * (1 - t), end.z - 5 * (1 - t));
+              projectile.visible = true;
+            } else if (t >= 1 && !exploded.has(index)) {
+              exploded.add(index);
+              particleMaterial.color.set(cell.result === 'hit' ? 0xffc93c : 0xf1f5f9);
+              burst(centerOf(cell), cell.result === 'hit' ? 18 : 10, cell.result === 'hit' ? 4 : 3);
+            }
+          });
+          if (!flying) projectile.visible = false;
+          if (elapsed < flight + cells.length * stagger + 400) return true;
+          projectile.visible = false;
+          resolve();
+          return false;
+        },
+      });
+      requestLoop();
+    });
+  };
+
+  // ---- Bucle de dibujado: solo mientras haya algo que animar y la pestaña sea visible ----
+  const resize = (): void => {
+    const width = wrap.clientWidth;
+    const height = wrap.clientHeight;
+    if (width === 0 || height === 0) return;
+    renderer.setSize(width, height, false);
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    placeCamera();
+  };
+
+  const checkQuality = (now: number): void => {
+    const first = frameTimes[0];
+    if (first === undefined || now - first < DEGRADE_AFTER_MS) return;
+    const fps = ((frameTimes.length - 1) * 1000) / (now - first);
+    if (fps >= SLOW_FPS) return;
+    frameTimes.length = 0;
+    quality += 1;
+    if (quality === 1) {
+      renderer.setPixelRatio(1);
+      resize();
+    } else {
+      onPoor();
+    }
+  };
+
+  function step(now: number): void {
+    raf = 0;
+    if (disposed || document.visibilityState === 'hidden') return;
+
+    frameTimes.push(now);
+    while (frameTimes.length > 0 && now - (frameTimes[0] ?? now) > DEGRADE_AFTER_MS + 500) {
+      frameTimes.shift();
+    }
+    checkQuality(now);
+
+    for (let i = anims.length - 1; i >= 0; i -= 1) {
+      if (!anims[i]?.update(now)) anims.splice(i, 1);
+    }
+
+    let alive = false;
+    for (let i = 0; i < MAX_PARTICLES; i += 1) {
+      if ((life[i] ?? 0) <= 0) continue;
+      alive = true;
+      life[i] = (life[i] ?? 0) - 0.016;
+      velocity[i * 3 + 1] = (velocity[i * 3 + 1] ?? 0) - 0.14;
+      if ((life[i] ?? 0) <= 0) {
+        particlePositions.setY(i, -10);
+        continue;
+      }
+      particlePositions.setXYZ(
+        i,
+        particlePositions.getX(i) + (velocity[i * 3] ?? 0) * 0.016,
+        particlePositions.getY(i) + (velocity[i * 3 + 1] ?? 0) * 0.016,
+        particlePositions.getZ(i) + (velocity[i * 3 + 2] ?? 0) * 0.016
+      );
+    }
+    if (alive) particlePositions.needsUpdate = true;
+
+    // Olas a 30 fps (solo con calidad completa) y anillo pulsante de mi barco.
+    if (quality === 0 && water && now - lastWave > 33) {
+      lastWave = now;
+      const position = water.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) {
+        position.setY(i, Math.sin(now / 700 + position.getX(i) * 0.9 + position.getZ(i) * 0.7) * 0.035);
+      }
+      position.needsUpdate = true;
+    }
+    if (ring.visible && !moving) ring.scale.setScalar(1 + Math.sin(now / 250) * 0.08);
+
+    renderer.render(scene, camera);
+    if (anims.length > 0 || alive || quality === 0) requestLoop();
+  }
+
+  const observer = new ResizeObserver(resize);
+  observer.observe(wrap);
+
+  const onVisible = (): void => {
+    if (document.visibilityState === 'visible') requestLoop();
+  };
+  document.addEventListener('visibilitychange', onVisible);
+  placeCamera();
+
+  const dispose = (): void => {
+    disposed = true;
+    cancelAnimationFrame(raf);
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', onVisible);
+    canvas.removeEventListener('pointerdown', onDown);
+    canvas.removeEventListener('pointermove', onMove);
+    canvas.removeEventListener('pointerup', onUp);
+    canvas.removeEventListener('pointercancel', onUp);
+    canvas.removeEventListener('wheel', onWheel);
+    minimap.removeEventListener('pointerdown', onMinimap);
+    disposeSea();
+    for (const item of disposables) item.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  };
+
+  return { element: wrap, draw, play, dispose };
+};
