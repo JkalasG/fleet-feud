@@ -4,6 +4,10 @@ body {
     linear-gradient(180deg, #0a2a38 0%, var(--sea-deep) 100%);
 }
 
+.app > * {
+  min-width: 0;
+}
+
 .app {
   display: flex;
   flex-direction: column;
@@ -362,10 +366,44 @@ body {
   color: var(--sea-deep);
 }
 
-.mode-toggle {
-  min-height: 32px;
-  padding: 0 10px;
+.topbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toolbar .meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-dim);
   font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mode-toggle {
+  flex: none;
+  min-width: 40px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.fire:disabled {
+  opacity: 1;
+  background: var(--sea);
+  color: var(--text-dim);
+  box-shadow: none;
 }
 
 .ship-card {
@@ -616,4 +654,21 @@ body {
   50% {
     transform: translateY(-8px);
   }
+}
+
+.sea-controls {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sea-controls button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 20px;
+  background: rgba(6, 23, 31, 0.7);
 }

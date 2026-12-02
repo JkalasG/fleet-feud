@@ -74,7 +74,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
 
   const sea = createSea((cell) => handleSelect(cell));
 
-  const header = el('div', 'header');
+  const header = el('div', 'topbar');
   const banner = el('button', 'banner');
   banner.hidden = true;
   const tabs = el('div', 'tabs');
@@ -159,7 +159,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh }: PlayOptions)
       el('div', 'scoreboard', score(left), score(right)),
       el(
         'div',
-        'header',
+        'toolbar',
         el(
           'span',
           'meta',
