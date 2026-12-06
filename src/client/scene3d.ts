@@ -42,7 +42,7 @@ import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SceneTheme, type SeaEffe
 const TILT = (42 * Math.PI) / 180;
 const FOV = 50;
 /** La vista inicial se aleja este factor sobre el encuadre justo del tablero, para que se vean los alrededores. */
-const START_FAR = 1.5;
+const START_FAR = 1.25;
 const HAZE = 0x9bdcec;
 const MAX_PARTICLES = 200;
 const SLOW_FPS = 15;

@@ -531,6 +531,48 @@ body {
   flex: 1;
 }
 
+/* El mar ocupa todo el hueco; el tiempo y los botones flotan encima (como el HUD de un juego). */
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.stage > .sea-host {
+  flex: 1;
+  min-width: 0;
+}
+
+.stage.flat {
+  padding-top: 56px;
+}
+
+.hud {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  pointer-events: none;
+}
+
+.hud > * {
+  pointer-events: auto;
+}
+
+.hud > .spacer {
+  pointer-events: none;
+}
+
+.hud .meta,
+.hud .pill,
+.hud .mode-toggle {
+  background: rgba(4, 26, 36, 0.66);
+  border: 1px solid rgba(233, 247, 242, 0.3);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
 .mode-toggle {
   flex: none;
   min-width: 40px;

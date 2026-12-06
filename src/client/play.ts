@@ -83,6 +83,9 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   const sea = createSea((cell) => handleSelect(cell));
 
   const header = el('div', 'topbar');
+  // Tiempo y botones flotan sobre el mar (así el mar ocupa más pantalla).
+  const hud = el('div', 'toolbar hud');
+  const stage = el('div', 'stage', sea.element, hud);
   const banner = el('button', 'banner');
   banner.hidden = true;
   const tabs = el('div', 'tabs');
@@ -90,7 +93,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   const tabMine = el('button', 'tab', tr('⚓ My sea', '⚓ Mi mar'));
   tabs.append(tabEnemy, tabMine);
   const panel = el('div', 'actions');
-  const root = el('section', 'battle', header, banner, sea.element, tabs, panel);
+  const root = el('section', 'battle', header, banner, stage, tabs, panel);
 
   const sizes = (): { mine: number; enemy: number } => {
     const { battle, me } = state;
@@ -174,27 +177,25 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     toggle.addEventListener('click', async () => {
       await sea.setMode(sea.mode() === '3d' ? '2d' : '3d');
     });
-    header.replaceChildren(
-      el('div', 'scoreboard', score(left, 'left'), el('span', 'vs', 'VS'), score(right, 'right')),
+    header.replaceChildren(el('div', 'scoreboard', score(left, 'left'), el('span', 'vs', 'VS'), score(right, 'right')));
+    // En 2D el tablero deja sitio arriba para que los botones flotantes no lo tapen.
+    stage.classList.toggle('flat', sea.mode() === '2d');
+    hud.replaceChildren(
       el(
-        'div',
-        'toolbar',
-        el(
-          'span',
-          'meta',
-          practice
-            ? tr('👻 PRACTICE · no XP', '👻 PRÁCTICA · sin XP')
-            : open
-              ? tr(`⏳ ${formatTimeLeft(battle.endsAt - now())} left`, `⏳ quedan ${formatTimeLeft(battle.endsAt - now())}`)
-              : tr('🔒 closed', '🔒 cerrada')
-        ),
-        el('span', 'spacer'),
-        me && !me.alive ? el('span', 'pill', tr('🕵️ SPY', '🕵️ ESPÍA')) : '',
-        toggle,
-        board,
-        langButton(),
-        help
-      )
+        'span',
+        'meta',
+        practice
+          ? tr('👻 PRACTICE · no XP', '👻 PRÁCTICA · sin XP')
+          : open
+            ? tr(`⏳ ${formatTimeLeft(battle.endsAt - now())} left`, `⏳ quedan ${formatTimeLeft(battle.endsAt - now())}`)
+            : tr('🔒 closed', '🔒 cerrada')
+      ),
+      el('span', 'spacer'),
+      me && !me.alive ? el('span', 'pill', tr('🕵️ SPY', '🕵️ ESPÍA')) : '',
+      toggle,
+      board,
+      langButton(),
+      help
     );
   };
   sea.onModeChange(() => {
@@ -529,7 +530,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     redraw();
     renderPanel();
     tabs.hidden = !state.me;
-    sea.element.hidden = !state.me;
+    stage.hidden = !state.me;
   }
 
   const tick = setInterval(() => {

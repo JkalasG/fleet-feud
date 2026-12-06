@@ -34,6 +34,10 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 button {
   min-height: 52px;
   padding: 0 20px;
