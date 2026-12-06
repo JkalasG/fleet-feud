@@ -268,7 +268,7 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
       const side = px * current.size;
       for (const cell of effect.cells) {
         const target = center(cell);
-        const start = { x: side / 2, y: side + px };
+        const start = { x: current.gunner === null ? side / 2 : (current.gunner + 0.5) * px, y: side + px };
         // Proyectil en arco desde el borde inferior.
         await animate(650, (t) => {
           const x = start.x + (target.x - start.x) * t;

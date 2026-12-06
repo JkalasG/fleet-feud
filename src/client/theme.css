@@ -95,7 +95,8 @@ button.secondary:active:not(:disabled) {
 
 .toast {
   position: fixed;
-  top: 12px;
+  /* Debajo de la barra de marcadores: antes los tapaba. */
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   max-width: 90%;

@@ -512,6 +512,36 @@ body {
   display: block;
 }
 
+/* Letrero con el resultado del disparo: flota sobre la casilla y la sigue mientras la cámara se mueve. */
+.shot-callout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-family: var(--display);
+  font-size: 17px;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+
+.shot-callout.water {
+  color: #e8fcff;
+  background: linear-gradient(180deg, rgba(23, 110, 140, 0.95), rgba(10, 62, 88, 0.95));
+  border: 2px solid rgba(143, 246, 255, 0.85);
+  text-shadow: 0 1px 2px rgba(0, 30, 45, 0.7);
+}
+
+.shot-callout.hit {
+  color: #3a1500;
+  background: linear-gradient(180deg, #ffe27a, #ff9a2e);
+  border: 2px solid #fff3c4;
+}
+
 .minimap {
   position: absolute;
   z-index: 2;

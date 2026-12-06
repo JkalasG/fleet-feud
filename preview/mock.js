@@ -47,7 +47,8 @@ window.fetch = async (url, init) => {
   const body = init?.body ? JSON.parse(init.body) : {};
   if (path.endsWith('/state')) return json({ type: 'state', state });
   if (path.endsWith('/shoot')) {
-    const hit = body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
+    // ?water=1 fuerza que el disparo caiga al agua (para revisar ese caso).
+    const hit = q.get('water') ? false : body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
     state.enemy.shots.push({ x: body.x, y: body.y, result: hit ? 'hit' : 'water', by: 'jkalasG', at: Date.now() });
     return json({ type: 'shoot', cells: [{ x: body.x, y: body.y, result: hit ? 'hit' : 'water' }], skipped: 0,
       sunk: hit ? [{ username: 'Barnacle', shipName: 'Storm Chaser', x: body.x, y: body.y }] : [], nextActionAt: Date.now() + 1000, battleOver: null, state });

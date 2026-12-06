@@ -25,6 +25,11 @@ export type BoardData = {
   allies: Ally[];
   /** Tu propio barco (solo se dibuja en "Mi mar"). */
   mine: Cell | null;
+  /**
+   * Columna (de 0 al tamaño del mar) desde la que dispara tu barco en el mar enemigo: se dibuja delante del tablero,
+   * fuera de él, y de ahí sale cada disparo. `null` si no se dispara (espías, "Mi mar").
+   */
+  gunner: number | null;
   /** Color de tu barco (nombre de pieza básica). */
   mineColor: string;
   /** Si tu barco ha sido localizado, el anillo se pone rojo. */
@@ -63,6 +68,7 @@ export const emptyBoard = (size: number, side: Side): BoardData => ({
   scanned: [],
   allies: [],
   mine: null,
+  gunner: null,
   mineColor: 'blue',
   mineSpotted: false,
   fog: true,

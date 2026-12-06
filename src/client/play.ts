@@ -118,6 +118,9 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         waters: enemy?.shots.filter((s) => s.result === 'water') ?? [],
         spotted: enemy?.spotted ?? [],
         scanned: enemy?.scanned ?? [],
+        // Tu barco dispara desde delante del tablero enemigo, en la columna que corresponde a su posición.
+        gunner: me.alive ? Math.min(sizes().enemy - 1, Math.floor((me.cell.x * sizes().enemy) / sizes().mine)) : null,
+        mineColor: ship?.look.color ?? 'blue',
         selected,
         preview: area,
       };
@@ -456,7 +459,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         if (first) showSunk(first.username, first.shipName);
         else {
           const hits = response.cells.filter((c) => c.result === 'hit').length;
-          toast(hits > 0 ? tr(`💥 ${hits} hit${hits > 1 ? 's' : ''}`, `💥 ${hits} impacto${hits > 1 ? 's' : ''}`) : tr(`💧 Miss at ${cellLabel(cell)}`, `💧 Agua en ${cellLabel(cell)}`));
+          // En 3D el resultado sale como letrero sobre la casilla; en 2D se avisa con un mensaje.
+          if (sea.mode() === '2d') {
+            toast(hits > 0 ? tr(`💥 ${hits} hit${hits > 1 ? 's' : ''}`, `💥 ${hits} impacto${hits > 1 ? 's' : ''}`) : tr(`💧 Miss at ${cellLabel(cell)}`, `💧 Agua en ${cellLabel(cell)}`));
+          }
         }
         if (response.battleOver) setTimeout(openResults, 800);
       } else {
