@@ -2,7 +2,6 @@
 // Reglas de rendimiento: instancing, pocos materiales, sin sombras, dibujar solo cuando hace falta,
 // pausa con la pestaña oculta y bajada automática de calidad (si va mal, el llamador pasa al 2D).
 import {
-  AmbientLight,
   BoxGeometry,
   BufferGeometry,
   Color,
@@ -11,6 +10,8 @@ import {
   DirectionalLight,
   ExtrudeGeometry,
   Float32BufferAttribute,
+  Fog,
+  HemisphereLight,
   InstancedMesh,
   LineBasicMaterial,
   LineSegments,
@@ -36,9 +37,14 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
+import { createScenery, type Scenery } from './scenery.ts';
 import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
 
-const TILT = (46 * Math.PI) / 180;
+const TILT = (42 * Math.PI) / 180;
+const FOV = 50;
+/** La vista inicial se aleja este factor sobre el encuadre justo del tablero, para que se vean los alrededores. */
+const START_FAR = 1.5;
+const HAZE = 0x9bdcec;
 const MAX_PARTICLES = 200;
 const SLOW_FPS = 15;
 const DEGRADE_AFTER_MS = 3000;
@@ -60,7 +66,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     powerPreference: 'low-power',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.setClearColor(0x06171f);
+  renderer.setClearColor(HAZE);
   const canvas = renderer.domElement;
   canvas.style.touchAction = 'none';
   canvas.addEventListener('webglcontextlost', (event) => {
@@ -75,12 +81,14 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   wrap.append(canvas, minimap);
 
   const scene = new Scene();
-  scene.add(new AmbientLight(0xffffff, 1.6));
-  const sun = new DirectionalLight(0xffffff, 1.6);
-  sun.position.set(-4, 10, 6);
+  // Luz de cielo (azul claro arriba, verdemar abajo) y sol cálido; la bruma funde el mar lejano con el cielo.
+  scene.add(new HemisphereLight(0xdff6ff, 0x2a8aa0, 2));
+  const sun = new DirectionalLight(0xfff0d2, 1.9);
+  sun.position.set(-6, 12, 7);
   scene.add(sun);
+  scene.fog = new Fog(HAZE, 26, 85);
 
-  const camera = new PerspectiveCamera(45, 1, 0.5, 400);
+  const camera = new PerspectiveCamera(FOV, 1, 0.5, 400);
   const target = new Vector3(5, 0, 5);
   let distance = 14;
   let size = 10;
@@ -139,14 +147,13 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const flameGeometry = track(new ConeGeometry(0.27, 0.75, 8));
   flameGeometry.translate(0, 0.62, 0);
   const waterMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
-  const foamMaterial = track(new MeshBasicMaterial({ color: 0xcdeee6 }));
   const gridMaterial = track(
-    new LineBasicMaterial({ color: 0x9fe0d6, transparent: true, opacity: 0.35 })
+    new LineBasicMaterial({ color: 0xe6fffa, transparent: true, opacity: 0.3 })
   );
 
   let water: Mesh | null = null;
   let grid: LineSegments | null = null;
-  let foam: Mesh | null = null;
+  let scenery: Scenery | null = null;
 
   // Capas con instancing; se recrean cuando cambia el tamaño del mar.
   type Layers = {
@@ -170,11 +177,13 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   };
 
   const disposeSea = (): void => {
-    for (const item of [water, grid, foam]) {
+    for (const item of [water, grid]) {
       if (!item) continue;
       scene.remove(item);
       item.geometry.dispose();
     }
+    scenery?.dispose();
+    scenery = null;
     if (layers) {
       for (const mesh of Object.values(layers)) {
         scene.remove(mesh);
@@ -191,29 +200,26 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     const plane = new PlaneGeometry(next, next, segments, segments);
     plane.rotateX(-Math.PI / 2);
     plane.translate(next / 2, 0, next / 2);
-    // Profundidad: turquesa en los bordes y verde abisal hacia el centro.
-    const shallow = new Color(0x2bb3a3);
-    const deep = new Color(0x0a3a48);
+    // Laguna: turquesa clara en los bordes y un poco más profunda hacia el centro.
+    const shallow = new Color(0x62e6d2);
+    const deep = new Color(0x1fa6b8);
     const mix = new Color();
     const colors: number[] = [];
     const positions = plane.getAttribute('position');
     for (let i = 0; i < positions.count; i += 1) {
       const dx = (positions.getX(i) - next / 2) / (next / 2);
       const dz = (positions.getZ(i) - next / 2) / (next / 2);
-      const edge = Math.min(1, Math.max(Math.abs(dx), Math.abs(dz)) ** 3);
-      mix.copy(deep).lerp(shallow, edge * 0.85);
+      const edge = Math.min(1, Math.max(Math.abs(dx), Math.abs(dz)) ** 2);
+      mix.copy(deep).lerp(shallow, edge * 0.9);
       colors.push(mix.r, mix.g, mix.b);
     }
     plane.setAttribute('color', new Float32BufferAttribute(colors, 3));
     water = new Mesh(plane, waterMaterial);
     scene.add(water);
 
-    // Marco de espuma alrededor del mar.
-    const rim = new PlaneGeometry(next + 0.6, next + 0.6);
-    rim.rotateX(-Math.PI / 2);
-    rim.translate(next / 2, -0.04, next / 2);
-    foam = new Mesh(rim, foamMaterial);
-    scene.add(foam);
+    // Océano abierto, islas, muelle con coordenadas, boyas, nubes y gaviotas.
+    scenery = createScenery(next);
+    scene.add(scenery.group);
 
     // Toda la cuadrícula es una sola geometría de líneas.
     const lines: number[] = [];
@@ -227,7 +233,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
 
     const cap = next * next + 4;
     layers = {
-      fog: makeLayer(tileGeometry, flat(0x9fd8cf, 0.28), cap),
+      fog: makeLayer(tileGeometry, flat(0x0b3d56, 0.42), cap),
       scan: makeLayer(tileGeometry, flat(0xb794f6, 0.3), cap),
       dim: makeLayer(tileGeometry, flat(0x000000, 0.55), cap),
       preview: makeLayer(tileGeometry, flat(0xffffff, 0.35), cap),
@@ -350,7 +356,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   };
 
   const placeCamera = (): void => {
-    distance = Math.min(Math.max(distance, 5), size * 1.5 + 6);
+    distance = Math.min(Math.max(distance, 5), size * 2.6 + 14);
     target.x = Math.min(Math.max(target.x, 0), size);
     target.z = Math.min(Math.max(target.z, 0), size);
     camera.position.set(target.x, distance * Math.sin(TILT), target.z + distance * Math.cos(TILT));
@@ -368,8 +374,28 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     const half = Math.tan((camera.fov * Math.PI) / 360);
     const byWidth = (size * 0.54) / (half * Math.max(0.5, camera.aspect));
     const byDepth = (size * 0.6 * Math.sin(TILT)) / half + 2;
-    distance = Math.max(8, Math.max(byWidth, byDepth));
+    distance = Math.max(8, Math.max(byWidth, byDepth)) * START_FAR;
     placeCamera();
+  };
+
+  // Mueve la cámara con suavidad (en lugar de saltar) hacia un punto y una distancia.
+  const flyTo = (x: number, z: number, nextDistance: number, duration: number): void => {
+    const fromX = target.x;
+    const fromZ = target.z;
+    const fromDistance = distance;
+    const begin = performance.now();
+    anims.push({
+      update: (now) => {
+        const t = Math.min((now - begin) / duration, 1);
+        const eased = t * t * (3 - 2 * t);
+        target.x = fromX + (x - fromX) * eased;
+        target.z = fromZ + (z - fromZ) * eased;
+        distance = fromDistance + (nextDistance - fromDistance) * eased;
+        placeCamera();
+        return t < 1;
+      },
+    });
+    requestLoop();
   };
 
   // ---- Entrada: un dedo arrastra, dos hacen zoom, un toque selecciona, doble toque acerca ----
@@ -427,11 +453,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     const cell = { x: Math.floor(point.x), y: Math.floor(point.z) };
     if (cell.x < 0 || cell.y < 0 || cell.x >= size || cell.y >= size) return;
     const now = performance.now();
-    if (now - lastTap < 300) {
-      target.set(cell.x + 0.5, 0, cell.y + 0.5);
-      distance = 8;
-      placeCamera();
-    }
+    if (now - lastTap < 300) flyTo(cell.x + 0.5, cell.y + 0.5, 8, 450);
     lastTap = now;
     onSelect(cell);
   };
@@ -636,13 +658,10 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     }
 
     const cells = effect.cells;
-    // La cámara se acerca a la zona del disparo para que se vea bien.
+    // La cámara se acerca a la zona del disparo y, al terminar, vuelve a la vista de antes.
     const focus = cells[0];
-    if (focus) {
-      target.set(focus.x + 0.5, 0, focus.y + 0.5);
-      distance = Math.min(distance, 9);
-      placeCamera();
-    }
+    const before = { x: target.x, z: target.z, distance };
+    if (focus) flyTo(focus.x + 0.5, focus.y + 0.5, Math.min(distance, 11), 450);
     return new Promise((resolve) => {
       const flight = 800;
       const stagger = 40;
@@ -670,6 +689,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
           if (!flying) projectile.visible = false;
           if (elapsed < flight + cells.length * stagger + 700) return true;
           projectile.visible = false;
+          if (focus) flyTo(before.x, before.z, before.distance, 700);
           resolve();
           return false;
         },
@@ -760,6 +780,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       }
       position.needsUpdate = true;
       writeShips(now);
+      scenery?.update(now);
     }
     if (impact) {
       const t = (now - impact.start) / 600;
