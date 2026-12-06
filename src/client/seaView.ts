@@ -5,9 +5,11 @@ import type { Side } from '../shared/victory.ts';
 export type Ally = Cell & { alive: boolean };
 
 /** Diseño del mapa de fondo del mar 3D. Lo elige el jugador (el 2D lo ignora). */
-export type SceneTheme = 'archipelago' | 'canyon' | 'atoll' | 'graveyard';
+export type SceneTheme = 'lava' | 'archipelago' | 'canyon' | 'atoll' | 'graveyard';
 
-export const SCENE_THEMES: SceneTheme[] = ['archipelago', 'canyon', 'atoll', 'graveyard'];
+/** El primero es el mapa principal (el que se usa si el jugador no ha elegido otro). */
+export const SCENE_THEMES: SceneTheme[] = ['lava', 'archipelago', 'canyon', 'atoll', 'graveyard'];
+export const DEFAULT_THEME: SceneTheme = 'lava';
 
 export type BoardData = {
   size: number;

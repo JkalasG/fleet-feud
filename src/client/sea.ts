@@ -3,7 +3,7 @@
 import type { Cell } from '../shared/sea.ts';
 import { createBoard } from './board.ts';
 import { el } from './dom.ts';
-import { SCENE_THEMES, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
+import { DEFAULT_THEME, SCENE_THEMES, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
 
 export type SeaMode = '2d' | '3d';
 
@@ -41,9 +41,9 @@ const savedMode = (): SeaMode => {
 const savedTheme = (): SceneTheme => {
   try {
     const value = localStorage.getItem(THEME_KEY);
-    return SCENE_THEMES.find((theme) => theme === value) ?? 'archipelago';
+    return SCENE_THEMES.find((theme) => theme === value) ?? DEFAULT_THEME;
   } catch {
-    return 'archipelago';
+    return DEFAULT_THEME;
   }
 };
 

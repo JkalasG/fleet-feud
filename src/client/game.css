@@ -38,6 +38,11 @@ body {
   gap: 10px;
 }
 
+/* El primer mapa (el principal) ocupa toda la fila. */
+.map-option:first-child {
+  grid-column: 1 / -1;
+}
+
 .map-option {
   display: flex;
   flex-direction: column;

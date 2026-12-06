@@ -7,7 +7,9 @@ import {
   CanvasTexture,
   CircleGeometry,
   Color,
+  ConeGeometry,
   CylinderGeometry,
+  DodecahedronGeometry,
   DoubleSide,
   DynamicDrawUsage,
   Float32BufferAttribute,
@@ -27,7 +29,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
-import { buildLandscape, themeLook } from './landscapes.ts';
+import { buildLandscape, themeLook, type ThemeLook } from './landscapes.ts';
 import { painted } from './paint.ts';
 import type { SceneTheme } from './seaView.ts';
 
@@ -35,6 +37,10 @@ export type Scenery = {
   group: Group;
   /** Color de la bruma lejana del mapa (la escena lo usa para la niebla y el fondo). */
   haze: number;
+  /** Colores del agua del tablero y de la cuadrícula en este mapa. */
+  board: ThemeLook['board'];
+  /** Luces de este mapa. */
+  light: ThemeLook['light'];
   /** Mueve nubes, gaviotas, boyas y el brillo del mar. `now` en milisegundos. */
   update: (now: number) => void;
   dispose: () => void;
@@ -45,6 +51,10 @@ type Parts = BufferGeometry[];
 const WOOD_DARK = 0x7b4a2a;
 const WOOD_POST = 0x5f3920;
 const WOOD_TOP = 0xd7ad74;
+const STONE_A = 0x8d857a;
+const STONE_B = 0x7a736a;
+const STONE_BASE = 0x57524b;
+const STONE_CORNER = 0x6a645c;
 
 /** Generador pseudoaleatorio con semilla: el paisaje es idéntico en cada partida. */
 const seeded = (seed: number): (() => number) => {
@@ -168,8 +178,11 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     -0.09
   );
 
-  // ---- Halo de espuma alrededor del muelle ----
-  const pad = 1.7;
+  // ---- Halo alrededor del marco (espuma blanca de día, resplandor turquesa en el mapa de lava) ----
+  const stone = look.frame === 'stone';
+  const frame = stone ? 0.8 : 0.5;
+  const pad = frame + 1.2;
+  const [haloRed, haloGreen, haloBlue] = look.halo;
   const haloSide = size + pad * 2;
   const haloCanvas = makeCanvas(128, 128);
   if (haloCanvas) {
@@ -181,9 +194,9 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
         const t = Math.min(1, edge / limit);
         const alpha = t * t * (3 - 2 * t);
         const at = (py * 128 + px) * 4;
-        image.data[at] = 235;
-        image.data[at + 1] = 255;
-        image.data[at + 2] = 250;
+        image.data[at] = haloRed;
+        image.data[at + 1] = haloGreen;
+        image.data[at + 2] = haloBlue;
         image.data[at + 3] = Math.round(alpha * 190);
       }
     }
@@ -195,23 +208,14 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   flatten(halo, centerX, 0, centerZ);
   add(halo, track(new MeshBasicMaterial({ map: haloTexture, transparent: true, depthWrite: false })), -0.07);
 
-  // ---- Muelle de madera con postes, faroles y coordenadas ----
-  const frame = 0.5;
-  const wood: Parts = [];
+  // ---- Marco del tablero: muelle de madera con faroles, o bloques de piedra con antorchas ----
+  const frameParts: Parts = [];
   const lamps: Parts = [];
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, hex: number): void => {
-    const geometry = new BoxGeometry(w, h, d);
+  const box = (w: number, h: number, depth: number, x: number, y: number, z: number, hex: number): void => {
+    const geometry = new BoxGeometry(w, h, depth);
     geometry.translate(x, y, z);
-    wood.push(painted(geometry, hex));
+    frameParts.push(painted(geometry, hex));
   };
-  for (const side of [-1, 1]) {
-    const z = side < 0 ? -frame / 2 : size + frame / 2;
-    box(size + frame * 2, 0.22, frame, centerX, 0, z, WOOD_DARK);
-    box(size + frame * 2, 0.03, frame * 0.84, centerX, 0.125, z, WOOD_TOP);
-    const x = side < 0 ? -frame / 2 : size + frame / 2;
-    box(frame, 0.22, size, x, 0, centerZ, WOOD_DARK);
-    box(frame * 0.84, 0.03, size, x, 0.125, centerZ, WOOD_TOP);
-  }
   const corner = frame * 0.5;
   const corners: [number, number][] = [
     [-corner, -corner],
@@ -219,23 +223,99 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     [-corner, size + corner],
     [size + corner, size + corner],
   ];
-  for (const [cx, cz] of corners) {
-    box(0.36, 0.95, 0.36, cx, 0.36, cz, WOOD_POST);
-    box(0.46, 0.08, 0.46, cx, 0.88, cz, WOOD_TOP);
-    const lamp = new SphereGeometry(0.15, 8, 6);
-    lamp.translate(cx, 1.04, cz);
-    lamps.push(painted(lamp, 0xffe28a));
-  }
-  for (let along = 3; along < size; along += 3) {
-    for (const edge of [-frame * 0.9, size + frame * 0.9]) {
-      box(0.2, 0.42, 0.2, along, 0.2, edge, WOOD_POST);
-      box(0.2, 0.42, 0.2, edge, 0.2, along, WOOD_POST);
+  if (stone) {
+    // Un bloque por casilla (para que cada letra y número tenga su piedra), sobre un zócalo continuo.
+    const block = (width: number, depth: number, x: number, z: number): void => {
+      const geometry = new BoxGeometry(width, 0.3, depth);
+      geometry.rotateY((rng() - 0.5) * 0.06);
+      geometry.translate(x, 0.05, z);
+      frameParts.push(painted(geometry, rng() > 0.5 ? STONE_A : STONE_B));
+    };
+    for (let i = 0; i < size; i += 1) {
+      block(0.9, frame * 0.92, i + 0.5, -frame / 2);
+      block(0.9, frame * 0.92, i + 0.5, size + frame / 2);
+      block(frame * 0.92, 0.9, -frame / 2, i + 0.5);
+      block(frame * 0.92, 0.9, size + frame / 2, i + 0.5);
+    }
+    for (const side of [-1, 1]) {
+      box(size + frame * 2, 0.14, frame * 1.08, centerX, -0.02, side < 0 ? -frame / 2 : size + frame / 2, STONE_BASE);
+      box(frame * 1.08, 0.14, size, side < 0 ? -frame / 2 : size + frame / 2, -0.02, centerZ, STONE_BASE);
+    }
+    // En cada esquina, un bloque más alto con un brasero de troncos cruzados.
+    for (const [cx, cz] of corners) {
+      box(frame * 1.2, 0.34, frame * 1.2, cx, 0.08, cz, STONE_CORNER);
+      for (const yaw of [Math.PI / 4, -Math.PI / 4]) {
+        const log = new BoxGeometry(0.5, 0.09, 0.11);
+        log.rotateY(yaw);
+        log.translate(cx, 0.3, cz);
+        frameParts.push(painted(log, 0x4a2f1f));
+      }
+    }
+    // Piedras sueltas junto al borde exterior.
+    const outside = (side: number, along: number, out: number): [number, number] => {
+      if (side === 0) return [along, -out];
+      if (side === 1) return [along, size + out];
+      if (side === 2) return [-out, along];
+      return [size + out, along];
+    };
+    for (let i = 0; i < size * 2; i += 1) {
+      const [x, z] = outside(i % 4, rng() * size, frame + 0.05 + rng() * 0.45);
+      const chunk = new DodecahedronGeometry(0.1 + rng() * 0.14, 0);
+      chunk.scale(1, 0.6, 1);
+      chunk.rotateY(rng() * 6);
+      chunk.translate(x, 0.03, z);
+      frameParts.push(painted(chunk, rng() > 0.5 ? STONE_A : STONE_B));
+    }
+  } else {
+    for (const side of [-1, 1]) {
+      const z = side < 0 ? -frame / 2 : size + frame / 2;
+      box(size + frame * 2, 0.22, frame, centerX, 0, z, WOOD_DARK);
+      box(size + frame * 2, 0.03, frame * 0.84, centerX, 0.125, z, WOOD_TOP);
+      const x = side < 0 ? -frame / 2 : size + frame / 2;
+      box(frame, 0.22, size, x, 0, centerZ, WOOD_DARK);
+      box(frame * 0.84, 0.03, size, x, 0.125, centerZ, WOOD_TOP);
+    }
+    for (const [cx, cz] of corners) {
+      box(0.36, 0.95, 0.36, cx, 0.36, cz, WOOD_POST);
+      box(0.46, 0.08, 0.46, cx, 0.88, cz, WOOD_TOP);
+      const lamp = new SphereGeometry(0.15, 8, 6);
+      lamp.translate(cx, 1.04, cz);
+      lamps.push(painted(lamp, 0xffe28a));
+    }
+    for (let along = 3; along < size; along += 3) {
+      for (const edge of [-frame * 0.9, size + frame * 0.9]) {
+        box(0.2, 0.42, 0.2, along, 0.2, edge, WOOD_POST);
+        box(0.2, 0.42, 0.2, edge, 0.2, along, WOOD_POST);
+      }
     }
   }
-  const woodMerged = mergeGeometries(wood);
-  if (woodMerged) add(woodMerged, solid);
+  const frameMerged = mergeGeometries(frameParts);
+  if (frameMerged) add(frameMerged, solid);
 
-  // Letras (columnas) y números (filas) pintados sobre el muelle, con un atlas de texto.
+  // Las llamas de los braseros parpadean (cada una es una malla aparte para poder animarla).
+  if (stone) {
+    const outerGeometry = track(new ConeGeometry(0.15, 0.46, 7));
+    outerGeometry.translate(0, 0.23, 0);
+    const innerGeometry = track(new ConeGeometry(0.08, 0.29, 6));
+    innerGeometry.translate(0, 0.145, 0);
+    const outerMaterial = track(new MeshBasicMaterial({ color: 0xff7a1a }));
+    const innerMaterial = track(new MeshBasicMaterial({ color: 0xffd54a }));
+    corners.forEach(([cx, cz], index) => {
+      const outer = new Mesh(outerGeometry, outerMaterial);
+      const inner = new Mesh(innerGeometry, innerMaterial);
+      outer.position.set(cx, 0.34, cz);
+      inner.position.set(cx, 0.34, cz);
+      group.add(outer, inner);
+      updaters.push((now) => {
+        const flicker = 1 + Math.sin(now / 95 + index * 1.9) * 0.16 + Math.sin(now / 53 + index) * 0.08;
+        const narrow = 1 - (flicker - 1) * 0.4;
+        outer.scale.set(narrow, flicker, narrow);
+        inner.scale.set(narrow, flicker * 1.1, narrow);
+      });
+    });
+  }
+
+  // Letras (columnas) y números (filas) sobre el marco, con un atlas de texto.
   const labels: string[] = [];
   for (let i = 0; i < size; i += 1) labels.push(cellLabel({ x: i, y: 0 }).replace(/\d+/u, ''));
   for (let i = 0; i < size; i += 1) labels.push(String(i + 1));
@@ -246,7 +326,13 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     atlas.font = "bold 40px Georgia, 'Times New Roman', serif";
     atlas.textAlign = 'center';
     atlas.textBaseline = 'middle';
-    atlas.fillStyle = '#3b2412';
+    atlas.fillStyle = stone ? '#c4f6ef' : '#3b2412';
+    if (stone) {
+      // Letras grabadas en la piedra: un poco de sombra las separa del bloque.
+      atlas.shadowColor = 'rgba(6, 28, 38, 0.75)';
+      atlas.shadowBlur = 3;
+      atlas.shadowOffsetY = 2;
+    }
     labels.forEach((text, index) => {
       atlas.fillText(text, (index % columns) * 64 + 32, Math.floor(index / columns) * 64 + 34);
     });
@@ -254,15 +340,17 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const atlasTexture = track(new CanvasTexture(atlas?.canvas ?? document.createElement('canvas')));
   atlasTexture.colorSpace = SRGBColorSpace;
   const labelQuads: Parts = [];
+  const labelSize = stone ? 0.5 : 0.34;
+  const labelHeight = stone ? 0.215 : 0.145;
   const label = (index: number, x: number, z: number): void => {
-    const quad = new PlaneGeometry(0.34, 0.34);
+    const quad = new PlaneGeometry(labelSize, labelSize);
     const uv = quad.getAttribute('uv');
     const column = index % columns;
     const row = Math.floor(index / columns);
     for (let i = 0; i < uv.count; i += 1) {
       uv.setXY(i, (column + uv.getX(i)) / columns, 1 - (row + 1) / rows + uv.getY(i) / rows);
     }
-    flatten(quad, x, 0.145, z);
+    flatten(quad, x, labelHeight, z);
     labelQuads.push(quad);
   };
   for (let i = 0; i < size; i += 1) {
@@ -276,7 +364,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     add(labelMerged, track(new MeshBasicMaterial({ map: atlasTexture, transparent: true, depthWrite: false })));
   }
 
-  // ---- Paisaje del mapa del día: islas, acantilados, atolón o cementerio de barcos ----
+  // ---- Paisaje del mapa elegido: volcanes y ruinas, islas, acantilados, atolón o cementerio de barcos ----
   const landscape = buildLandscape(theme, { size, half, centerX, centerZ, spread, rng });
   for (const item of landscape.disposables) track(item);
   for (const prop of landscape.props) {
@@ -289,21 +377,27 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const lampMerged = mergeAll([...lamps, ...landscape.lamps]);
   if (lampMerged) add(lampMerged, glowing);
   const shallowsMerged = mergeAll(landscape.shallows);
-  if (shallowsMerged) add(shallowsMerged, translucent(0x7ff2e2, 0.5), 0);
+  if (shallowsMerged) add(shallowsMerged, translucent(look.shallows[0], look.shallows[1]), 0);
   const surfMerged = mergeAll(landscape.surf);
-  if (surfMerged) add(surfMerged, translucent(0xffffff, 0.6), 0);
+  if (surfMerged) add(surfMerged, translucent(look.surf[0], look.surf[1]), 0);
+  const heatMerged = mergeAll(landscape.heat);
+  if (heatMerged) add(heatMerged, translucent(0xff8a3a, 0.2), 0);
 
-  // ---- Boyas con cuerda alrededor del muelle ----
-  const buoyGap = frame + 1.6;
+  // ---- Boyas: con cuerda alrededor del muelle, o dos sueltas junto al marco de piedra ----
   const buoyPoints: [number, number][] = [];
-  const ringLength = size + buoyGap * 2;
-  const perSide = Math.max(3, Math.ceil(ringLength / 2.2));
-  const step = ringLength / perSide;
-  // En orden de perímetro (norte, este, sur, oeste) para que la cuerda siga el borde.
-  for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap + i * step, -buoyGap]);
-  for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap, -buoyGap + i * step]);
-  for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap - i * step, size + buoyGap]);
-  for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap, size + buoyGap - i * step]);
+  if (stone) {
+    buoyPoints.push([-2.3, size * 0.46], [size + 2.1, size * 0.5]);
+  } else {
+    const buoyGap = frame + 1.6;
+    const ringLength = size + buoyGap * 2;
+    const perSide = Math.max(3, Math.ceil(ringLength / 2.2));
+    const step = ringLength / perSide;
+    // En orden de perímetro (norte, este, sur, oeste) para que la cuerda siga el borde.
+    for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap + i * step, -buoyGap]);
+    for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap, -buoyGap + i * step]);
+    for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap - i * step, size + buoyGap]);
+    for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap, size + buoyGap - i * step]);
+  }
   const buoyBody = new SphereGeometry(0.2, 8, 6);
   buoyBody.scale(1, 0.85, 1);
   buoyBody.translate(0, 0.04, 0);
@@ -323,15 +417,17 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const white = new Color(0xffffff);
   buoyPoints.forEach((_, index) => buoys.setColorAt(index, index % 2 === 0 ? red : white));
   group.add(buoys);
-  const ropeGeometry = new BufferGeometry();
-  const ropePositions: number[] = [];
-  for (const [x, z] of buoyPoints) ropePositions.push(x, 0.02, z);
-  ropeGeometry.setAttribute('position', new Float32BufferAttribute(ropePositions, 3));
-  const rope = new LineLoop(
-    track(ropeGeometry),
-    track(new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }))
-  );
-  group.add(rope);
+  if (!stone) {
+    const ropeGeometry = new BufferGeometry();
+    const ropePositions: number[] = [];
+    for (const [x, z] of buoyPoints) ropePositions.push(x, 0.02, z);
+    ropeGeometry.setAttribute('position', new Float32BufferAttribute(ropePositions, 3));
+    const rope = new LineLoop(
+      track(ropeGeometry),
+      track(new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }))
+    );
+    group.add(rope);
+  }
 
   const dummy = new Object3D();
   const placeBuoys = (now: number): void => {
@@ -369,7 +465,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   type Cloud = { cloud: Mesh; shadow: Mesh; speed: number };
   const clouds: Cloud[] = [];
   const span = size * 3.4 + 40;
-  for (let i = 0; i < 5; i += 1) {
+  for (let i = 0; i < (look.sky ? 5 : 0); i += 1) {
     const scale = (1 + rng() * 0.9) * Math.min(spread, 1.8);
     const cloud = new Mesh(cloudGeometry, cloudMaterial);
     const shadow = new Mesh(shadowGeometry, shadowMaterial);
@@ -391,7 +487,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   type Gull = { root: Group; left: Mesh; right: Mesh; orbit: number; phase: number; radius: number; height: number };
   const gulls: Gull[] = [];
   track(wingShape);
-  for (let i = 0; i < 3; i += 1) {
+  for (let i = 0; i < (look.sky ? 3 : 0); i += 1) {
     const root = new Group();
     const left = new Mesh(wingShape, gullMaterial);
     const right = new Mesh(wingShape, gullMaterial);
@@ -443,5 +539,5 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     buoys.dispose();
   };
 
-  return { group, haze: look.haze, update, dispose };
+  return { group, haze: look.haze, board: look.board, light: look.light, update, dispose };
 };

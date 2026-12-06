@@ -1,4 +1,4 @@
-// Selector de mapa: ventana con los cuatro diseños de fondo del mar 3D.
+// Selector de mapa: ventana con los diseños de fondo del mar 3D (el de lava es el principal).
 import { el } from './dom.ts';
 import { tr } from './i18n.ts';
 import { SCENE_THEMES, type SceneTheme } from './seaView.ts';
@@ -12,6 +12,12 @@ type MapInfo = {
 };
 
 const MAPS: Record<SceneTheme, MapInfo> = {
+  lava: {
+    emoji: '🌋',
+    name: () => tr('Lava and ruins', 'Lava y ruinas'),
+    hint: () => tr('Main map: volcanoes, ancient ruins and torches', 'Mapa principal: volcanes, ruinas antiguas y antorchas'),
+    colors: ['#0f6688', '#ff7a1a'],
+  },
   archipelago: {
     emoji: '🏝️',
     name: () => tr('Archipelago', 'Archipiélago'),

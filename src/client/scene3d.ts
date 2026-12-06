@@ -83,7 +83,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
 
   const scene = new Scene();
   // Luz de cielo (azul claro arriba, verdemar abajo) y sol cálido; la bruma funde el mar lejano con el cielo.
-  scene.add(new HemisphereLight(0xdff6ff, 0x2a8aa0, 2));
+  const hemisphere = new HemisphereLight(0xdff6ff, 0x2a8aa0, 2);
+  scene.add(hemisphere);
   const sun = new DirectionalLight(0xfff0d2, 1.9);
   sun.position.set(-6, 12, 7);
   scene.add(sun);
@@ -176,13 +177,28 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     disposeSea();
     size = next;
 
+    // Océano abierto, paisaje del mapa, marco con coordenadas, boyas, nubes y gaviotas.
+    scenery = createScenery(next, theme);
+    scene.add(scenery.group);
+    // La bruma lejana, el fondo, las luces y la cuadrícula toman los colores del mapa.
+    if (scene.fog instanceof Fog) scene.fog.color.set(scenery.haze);
+    renderer.setClearColor(scenery.haze);
+    const { light, board } = scenery;
+    hemisphere.color.set(light.sky);
+    hemisphere.groundColor.set(light.ground);
+    hemisphere.intensity = light.hemisphere;
+    sun.color.set(light.sun);
+    sun.intensity = light.sunPower;
+    gridMaterial.color.set(board.grid);
+    gridMaterial.opacity = board.gridOpacity;
+
     const segments = Math.min(next, 32);
     const plane = new PlaneGeometry(next, next, segments, segments);
     plane.rotateX(-Math.PI / 2);
     plane.translate(next / 2, 0, next / 2);
-    // Laguna: turquesa clara en los bordes y un poco más profunda hacia el centro.
-    const shallow = new Color(0x62e6d2);
-    const deep = new Color(0x1fa6b8);
+    // Agua del tablero: más clara en los bordes y un poco más profunda hacia el centro.
+    const shallow = new Color(board.shallow);
+    const deep = new Color(board.deep);
     const mix = new Color();
     const colors: number[] = [];
     const positions = plane.getAttribute('position');
@@ -196,13 +212,6 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     plane.setAttribute('color', new Float32BufferAttribute(colors, 3));
     water = new Mesh(plane, waterMaterial);
     scene.add(water);
-
-    // Océano abierto, islas, muelle con coordenadas, boyas, nubes y gaviotas.
-    scenery = createScenery(next, theme);
-    scene.add(scenery.group);
-    // La bruma lejana y el fondo toman el color del mapa.
-    if (scene.fog instanceof Fog) scene.fog.color.set(scenery.haze);
-    renderer.setClearColor(scenery.haze);
 
     // Toda la cuadrícula es una sola geometría de líneas.
     const lines: number[] = [];
