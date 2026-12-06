@@ -8,7 +8,7 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DirectionalLight,
-  ExtrudeGeometry,
+  DoubleSide,
   Float32BufferAttribute,
   Fog,
   HemisphereLight,
@@ -28,16 +28,15 @@ import {
   Raycaster,
   RingGeometry,
   Scene,
-  Shape,
   SphereGeometry,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { createScenery, type Scenery } from './scenery.ts';
+import { buildShipGeometries } from './shipModel.ts';
 import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
 
 const TILT = (42 * Math.PI) / 180;
@@ -102,50 +101,24 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   // ---- Materiales y geometrías compartidos ----
   const flat = (color: number, opacity = 1): MeshBasicMaterial =>
     track(new MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }));
-  const shipMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
+  // Se ven por dentro y por fuera (velas, banderín): sin recorte de caras traseras.
+  const shipMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide }));
   const tileGeometry = track(new BoxGeometry(0.96, 0.04, 0.96));
-  // Barco: casco con proa en punta + camarote + mástil (una sola geometría) y vela curva aparte.
-  const part = (geometry: BufferGeometry, [red, green, blue]: [number, number, number]): BufferGeometry => {
-    const flatGeometry = geometry.index ? geometry.toNonIndexed() : geometry;
-    const colors: number[] = [];
-    for (let i = 0; i < flatGeometry.getAttribute('position').count; i += 1) colors.push(red, green, blue);
-    flatGeometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
-    flatGeometry.deleteAttribute('uv');
-    return flatGeometry;
-  };
-  const hullShape = new Shape();
-  hullShape.moveTo(-0.22, -0.38);
-  hullShape.lineTo(0.22, -0.38);
-  hullShape.quadraticCurveTo(0.32, 0.08, 0, 0.52);
-  hullShape.quadraticCurveTo(-0.32, 0.08, -0.22, -0.38);
-  const hullBody = new ExtrudeGeometry(hullShape, { depth: 0.2, bevelEnabled: false });
-  hullBody.rotateX(Math.PI / 2);
-  hullBody.translate(0, 0.28, 0);
-  const cabin = new BoxGeometry(0.3, 0.16, 0.2);
-  cabin.translate(0, 0.35, -0.24);
-  const mast = new BoxGeometry(0.045, 0.9, 0.045);
-  mast.translate(0, 0.7, 0.08);
-  const stripe = new BoxGeometry(0.44, 0.025, 0.72);
-  stripe.translate(0, 0.285, 0);
-  const merged = mergeGeometries([
-    part(hullBody, [1, 1, 1]),
-    part(cabin, [0.82, 0.82, 0.82]),
-    part(mast, [0.5, 0.36, 0.26]),
-    part(stripe, [0.6, 0.6, 0.6]),
-  ]);
-  const hullGeometry = track(merged ?? new BoxGeometry(0.34, 0.16, 0.8));
-  const sailShape = new Shape();
-  sailShape.moveTo(0, 0);
-  sailShape.quadraticCurveTo(0.4, 0.25, 0.02, 0.75);
-  sailShape.lineTo(0, 0.75);
-  sailShape.lineTo(0, 0);
-  const sailBase = new ExtrudeGeometry(sailShape, { depth: 0.015, bevelEnabled: false });
-  sailBase.rotateY(Math.PI / 2);
-  sailBase.translate(0, 0.34, 0.11);
-  const sailGeometry = track(part(sailBase, [1, 1, 1]));
+  const ship = buildShipGeometries();
+  const hullGeometry = track(ship.hull);
+  const fittingsGeometry = track(ship.fittings);
+  const sailGeometry = track(ship.sails);
   const dropGeometry = track(new CylinderGeometry(0.2, 0.2, 0.05, 14));
-  const flameGeometry = track(new ConeGeometry(0.27, 0.75, 8));
-  flameGeometry.translate(0, 0.62, 0);
+  // Restos en llamas: llama naranja con corazón amarillo (parpadean) y humo que sube.
+  const flameGeometry = track(new ConeGeometry(0.2, 0.62, 7));
+  flameGeometry.translate(0, 0.31, 0);
+  const emberGeometry = track(new ConeGeometry(0.12, 0.42, 6));
+  emberGeometry.translate(0, 0.21, 0);
+  const smokeGeometry = track(new SphereGeometry(0.2, 7, 5));
+  // Espuma elíptica alrededor del casco, alargada en el sentido del barco.
+  const foamGeometry = track(new RingGeometry(0.3, 0.52, 20));
+  foamGeometry.rotateX(-Math.PI / 2);
+  foamGeometry.scale(0.95, 1, 1.5);
   const waterMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
   const gridMaterial = track(
     new LineBasicMaterial({ color: 0xe6fffa, transparent: true, opacity: 0.3 })
@@ -163,7 +136,11 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     preview: InstancedMesh;
     drops: InstancedMesh;
     flames: InstancedMesh;
+    embers: InstancedMesh;
+    smoke: InstancedMesh;
+    foam: InstancedMesh;
     hulls: InstancedMesh;
+    fittings: InstancedMesh;
     sails: InstancedMesh;
   };
   let layers: Layers | null = null;
@@ -233,13 +210,17 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
 
     const cap = next * next + 4;
     layers = {
-      fog: makeLayer(tileGeometry, flat(0x0b3d56, 0.42), cap),
+      fog: makeLayer(tileGeometry, flat(0x0b3d56, 0.36), cap),
       scan: makeLayer(tileGeometry, flat(0xb794f6, 0.3), cap),
       dim: makeLayer(tileGeometry, flat(0x000000, 0.55), cap),
       preview: makeLayer(tileGeometry, flat(0xffffff, 0.35), cap),
       drops: makeLayer(dropGeometry, flat(0xe9f7f2), cap),
-      flames: makeLayer(flameGeometry, flat(0xffd23f), cap),
+      flames: makeLayer(flameGeometry, flat(0xff7a1a), cap),
+      embers: makeLayer(emberGeometry, flat(0xffd23f), cap),
+      smoke: makeLayer(smokeGeometry, flat(0x2f353c, 0.55), cap * 2),
+      foam: makeLayer(foamGeometry, flat(0xffffff, 0.55), cap),
       hulls: makeLayer(hullGeometry, shipMaterial, cap),
+      fittings: makeLayer(fittingsGeometry, shipMaterial, cap),
       sails: makeLayer(sailGeometry, shipMaterial, cap),
     };
     layers.fog.position.y = 0.1;
@@ -506,6 +487,8 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
 
   // ---- Dibujo de los datos ----
   const dummy = new Object3D();
+  // Primero el rumbo (eje Y), después el cabeceo y el balanceo en los ejes del propio barco.
+  dummy.rotation.order = 'YXZ';
   const tint = new Color();
 
   const fill = (mesh: InstancedMesh, cells: Cell[], y = 0): void => {
@@ -520,24 +503,87 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     mesh.instanceMatrix.needsUpdate = true;
   };
 
-  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean };
+  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean; mine: boolean; heading: number };
   let shipList: Ship[] = [];
+  let hitCells: Cell[] = [];
+  // Posición y rumbo del barco propio mientras se desliza al moverlo.
+  let glide: { x: number; z: number; heading: number } | null = null;
+
+  // Cada barco apunta hacia +x con una pequeña variación fija (no cambia entre repintados).
+  const headingFor = (cell: Cell): number => {
+    const noise = Math.sin(cell.x * 12.9898 + cell.y * 78.233) * 43758.5453;
+    return Math.PI / 2 + (noise - Math.floor(noise) - 0.5) * 0.5;
+  };
 
   // Posición de cada barco; con calidad completa se mecen suavemente sobre las olas.
   const writeShips = (now: number): void => {
-    if (!layers) return;
+    const current = layers;
+    if (!current) return;
     const sway = quality === 0 && now > 0;
     shipList.forEach((ship, index) => {
+      const gliding = ship.mine ? glide : null;
       const bob = sway && !ship.sunk ? Math.sin(now / 650 + index * 1.7) : 0;
-      dummy.position.set(ship.cell.x + 0.5, ship.sunk ? -0.08 : bob * 0.03, ship.cell.y + 0.5);
-      dummy.rotation.set(ship.sunk ? 0 : bob * 0.06, ship.sunk ? 0.6 : 0, ship.sunk ? 0.35 : Math.cos(now / 800 + index) * 0.05);
+      const x = gliding ? gliding.x : ship.cell.x + 0.5;
+      const z = gliding ? gliding.z : ship.cell.y + 0.5;
+      const heading = gliding ? gliding.heading : ship.heading;
+      // Hundido: proa arriba, escorado y bajo el agua. Si no, cabeceo y balanceo suaves.
+      dummy.position.set(x, ship.sunk ? -0.12 : bob * 0.03, z);
+      dummy.rotation.set(ship.sunk ? -0.3 : bob * 0.05, heading, ship.sunk ? 0.5 : Math.cos(now / 800 + index) * 0.04);
       dummy.scale.setScalar(ship.scale);
       dummy.updateMatrix();
-      layers?.hulls.setMatrixAt(index, dummy.matrix);
-      layers?.sails.setMatrixAt(index, dummy.matrix);
+      current.hulls.setMatrixAt(index, dummy.matrix);
+      current.fittings.setMatrixAt(index, dummy.matrix);
+      // Los restos pierden las velas.
+      if (ship.sunk) {
+        dummy.scale.setScalar(0.0001);
+        dummy.updateMatrix();
+      }
+      current.sails.setMatrixAt(index, dummy.matrix);
+      // Espuma pegada al agua (sin mecerse); un barco hundido no la tiene.
+      dummy.position.set(x, 0.05, z);
+      dummy.rotation.set(0, heading, 0);
+      dummy.scale.setScalar(ship.sunk ? 0.0001 : ship.scale * (1 + Math.sin(now / 500 + index) * 0.04));
+      dummy.updateMatrix();
+      current.foam.setMatrixAt(index, dummy.matrix);
     });
-    layers.hulls.instanceMatrix.needsUpdate = true;
-    layers.sails.instanceMatrix.needsUpdate = true;
+    current.hulls.instanceMatrix.needsUpdate = true;
+    current.fittings.instanceMatrix.needsUpdate = true;
+    current.sails.instanceMatrix.needsUpdate = true;
+    current.foam.instanceMatrix.needsUpdate = true;
+  };
+
+  // Restos en llamas: la llama parpadea y dos bocanadas de humo suben y se disipan.
+  const writeFlames = (now: number): void => {
+    const current = layers;
+    if (!current) return;
+    const animate = quality === 0;
+    hitCells.forEach((cell, index) => {
+      const flicker = animate ? 1 + Math.sin(now / 90 + index * 2.3) * 0.18 + Math.sin(now / 47 + index) * 0.1 : 1;
+      dummy.position.set(cell.x + 0.5, 0.2, cell.y + 0.5);
+      dummy.rotation.set(0, now / 900 + index, 0);
+      dummy.scale.set(1, flicker, 1);
+      dummy.updateMatrix();
+      current.flames.setMatrixAt(index, dummy.matrix);
+      dummy.scale.set(1, flicker * 1.12, 1);
+      dummy.updateMatrix();
+      current.embers.setMatrixAt(index, dummy.matrix);
+      if (!animate) return;
+      for (let puff = 0; puff < 2; puff += 1) {
+        const phase = (now / 2600 + index * 0.37 + puff * 0.5) % 1;
+        dummy.position.set(
+          cell.x + 0.5 + Math.sin(phase * 6 + index) * 0.1,
+          0.6 + phase * 1.2,
+          cell.y + 0.5 + Math.cos(phase * 5 + index) * 0.08
+        );
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(0.001 + Math.sin(Math.PI * phase) * 0.9);
+        dummy.updateMatrix();
+        current.smoke.setMatrixAt(index * 2 + puff, dummy.matrix);
+      }
+    });
+    current.flames.instanceMatrix.needsUpdate = true;
+    current.embers.instanceMatrix.needsUpdate = true;
+    current.smoke.instanceMatrix.needsUpdate = true;
   };
 
   const draw = (next: BoardData): void => {
@@ -564,9 +610,13 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     fill(layers.dim, next.dim);
     fill(layers.preview, next.preview);
     fill(layers.drops, next.waters, 0.1);
-    fill(layers.flames, next.hits);
+    hitCells = next.hits;
+    layers.flames.count = hitCells.length;
+    layers.embers.count = hitCells.length;
+    layers.smoke.count = quality === 0 ? hitCells.length * 2 : 0;
+    writeFlames(performance.now());
 
-    // Barcos: aliados, avistados, restos y el mío. Un InstancedMesh de cascos y otro de velas.
+    // Barcos: aliados, avistados, restos y el mío. Una capa de cascos, otra de herrajes y otra de velas.
     const ships: Ship[] = [];
     for (const ally of next.allies) {
       ships.push({
@@ -574,27 +624,38 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
         color: ally.alive ? SIDE_COLORS[next.side] : '#555555',
         scale: 1.3,
         sunk: !ally.alive,
+        mine: false,
+        heading: headingFor(ally),
       });
     }
-    for (const cell of next.spotted) ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false });
-    for (const cell of next.hits) ships.push({ cell, color: '#3d3d3d', scale: 1.35, sunk: true });
+    // Los enemigos avistados miran hacia el lado contrario.
+    for (const cell of next.spotted) {
+      ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, heading: headingFor(cell) + Math.PI });
+    }
+    for (const cell of next.hits) {
+      ships.push({ cell, color: '#3d3d3d', scale: 1.2, sunk: true, mine: false, heading: headingFor(cell) });
+    }
     if (next.mine) {
       ships.push({
         cell: moving ? moving.from : next.mine,
         color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
-        scale: 1.7,
+        scale: 1.65,
         sunk: false,
+        mine: true,
+        heading: Math.PI / 2,
       });
     }
     shipList = ships;
     ships.forEach((ship, index) => {
       layers?.hulls.setColorAt(index, tint.set(ship.color));
-      layers?.sails.setColorAt(index, tint.set(ship.sunk ? '#222222' : '#fff6e0'));
+      layers?.fittings.setColorAt(index, tint.set(ship.sunk ? '#4d4d4d' : '#ffffff'));
+      layers?.sails.setColorAt(index, tint.set('#fff6e0'));
     });
-    for (const mesh of [layers.hulls, layers.sails]) {
+    for (const mesh of [layers.hulls, layers.fittings, layers.sails]) {
       mesh.count = ships.length;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
+    layers.foam.count = ships.length;
     writeShips(performance.now());
 
     selection.visible = next.selected !== null;
@@ -616,16 +677,21 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
 
     if (effect.kind === 'move') {
       moving = { from: effect.from, to: effect.to };
+      const dx = effect.to.x - effect.from.x;
+      const dz = effect.to.y - effect.from.y;
+      const heading = dx === 0 && dz === 0 ? Math.PI / 2 : Math.atan2(dx, dz);
       return new Promise((resolve) => {
         anims.push({
           update: (now) => {
             const t = Math.min((now - begin) / 1000, 1);
-            ring.position.set(
-              effect.from.x + 0.5 + (effect.to.x - effect.from.x) * t,
-              0.07,
-              effect.from.y + 0.5 + (effect.to.y - effect.from.y) * t
-            );
+            const eased = t * t * (3 - 2 * t);
+            const x = effect.from.x + 0.5 + dx * eased;
+            const z = effect.from.y + 0.5 + dz * eased;
+            glide = { x, z, heading };
+            ring.position.set(x, 0.07, z);
+            writeShips(now);
             if (t < 1) return true;
+            glide = null;
             moving = null;
             resolve();
             return false;
@@ -723,6 +789,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     // Equipo lento: se quitan las olas y se baja la resolución, pero nunca se cambia de modo solo.
     if (quality === 0) {
       quality = 1;
+      if (layers) layers.smoke.count = 0;
       renderer.setPixelRatio(1);
       resize();
     }
@@ -780,6 +847,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       }
       position.needsUpdate = true;
       writeShips(now);
+      writeFlames(now);
       scenery?.update(now);
     }
     if (impact) {

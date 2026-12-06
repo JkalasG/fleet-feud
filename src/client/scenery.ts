@@ -30,6 +30,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
+import { painted } from './paint.ts';
 
 export type Scenery = {
   group: Group;
@@ -55,18 +56,6 @@ const seeded = (seed: number): (() => number) => {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-};
-
-/** Geometría sin índice y con un único color por vértice, lista para fusionar. */
-const painted = (geometry: BufferGeometry, hex: number): BufferGeometry => {
-  const flat = geometry.index ? geometry.toNonIndexed() : geometry;
-  const color = new Color(hex);
-  const values: number[] = [];
-  const count = flat.getAttribute('position').count;
-  for (let i = 0; i < count; i += 1) values.push(color.r, color.g, color.b);
-  flat.setAttribute('color', new Float32BufferAttribute(values, 3));
-  flat.deleteAttribute('uv');
-  return flat;
 };
 
 const makeCanvas = (width: number, height: number): CanvasRenderingContext2D | null => {

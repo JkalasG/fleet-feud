@@ -66,6 +66,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const act = q.get('act');
   const canvas = document.querySelector('.board-wrap canvas, .scene-wrap canvas');
   if (q.get('view') === 'mine') document.querySelectorAll('.tab')[1]?.click();
+  // ?zoom=N pulsa N veces el botón de acercar (para revisar los barcos de cerca).
+  for (let i = 0; i < Number(q.get('zoom') ?? 0); i += 1) document.querySelector('.sea-controls button')?.click();
   if (act && canvas) {
     const rect = canvas.getBoundingClientRect();
     const px = rect.width / 12;
