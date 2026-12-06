@@ -108,14 +108,14 @@ export const themeLook = (theme: SceneTheme, half: number, far: number): ThemeLo
     case 'lava':
       return {
         ...BASE_LOOK,
-        stops: [[0, '#178394'], [half + 3, '#137a8d'], [half + 12, '#0d6a82'], [half + 30, '#094f6c'], [far, '#06344c']],
+        stops: [[0, '#117088'], [half + 3, '#0e5f80'], [half + 12, '#0b5072'], [half + 30, '#083f5e'], [far, '#06344c']],
         haze: 0x0b3f5e,
         sparkle: 0.3,
         shallows: [0x35d0dc, 0.5],
         softShore: true,
         surf: [0x8ff6ff, 0.85],
-        halo: [90, 235, 250],
-        board: { deep: 0x1a8f9e, shallow: 0x2bafb8, grid: 0xb4fff4, gridOpacity: 0.72 },
+        halo: [14, 92, 125],
+        board: { deep: 0x1f98a8, shallow: 0x34bac4, grid: 0xb4fff4, gridOpacity: 0.7 },
         light: { sky: 0xb4d3e4, ground: 0x2b2432, sun: 0xffe3c4, hemisphere: 1.2, sunPower: 1.7 },
         frame: 'stone',
         sky: false,
