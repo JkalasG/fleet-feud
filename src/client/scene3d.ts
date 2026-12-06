@@ -4,6 +4,7 @@
 import {
   BoxGeometry,
   BufferGeometry,
+  CanvasTexture,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -29,6 +30,7 @@ import {
   RingGeometry,
   Scene,
   SphereGeometry,
+  SRGBColorSpace,
   Vector2,
   Vector3,
   WebGLRenderer,
@@ -48,6 +50,35 @@ const MAX_PARTICLES = 200;
 const SLOW_FPS = 15;
 const DEGRADE_AFTER_MS = 3000;
 const MAP_SIZE = 96;
+
+/**
+ * Agua del tablero como textura: un degradado radial (profundo en el centro, más claro hacia las esquinas) pintado por
+ * píxel. Con el degradado en los vértices del plano cada triángulo interpolaba el color por su cuenta y, al ser el
+ * cambio de tono tan pequeño, se marcaban bandas y cuñas diagonales que se movían al mover la cámara.
+ */
+const boardWaterTexture = (board: { deep: number; shallow: number }): CanvasTexture => {
+  const side = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = side;
+  canvas.height = side;
+  const context = canvas.getContext('2d');
+  if (context) {
+    const radial = context.createRadialGradient(side / 2, side / 2, 0, side / 2, side / 2, side * Math.SQRT1_2);
+    const deep = new Color(board.deep);
+    const shallow = new Color(board.shallow);
+    const mix = new Color();
+    for (let step = 0; step <= 8; step += 1) {
+      const t = step / 8;
+      mix.copy(deep).lerp(shallow, t * t * 0.9);
+      radial.addColorStop(t, `#${mix.getHexString()}`);
+    }
+    context.fillStyle = radial;
+    context.fillRect(0, 0, side, side);
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+};
 
 type SceneOptions = {
   onSelect: (cell: Cell) => void;
@@ -124,12 +155,14 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   const foamGeometry = track(new RingGeometry(0.3, 0.52, 20));
   foamGeometry.rotateX(-Math.PI / 2);
   foamGeometry.scale(0.95, 1, 1.5);
-  const waterMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true }));
+  // `dithering` reparte el color con un tramado fino: sin él, un degradado tan suave se ve en escalones.
+  const waterMaterial = track(new MeshLambertMaterial({ color: 0xffffff, dithering: true }));
   const gridMaterial = track(
     new LineBasicMaterial({ color: 0xe6fffa, transparent: true, opacity: 0.3 })
   );
 
   let water: Mesh | null = null;
+  let waterTexture: CanvasTexture | null = null;
   let grid: LineSegments | null = null;
   let scenery: Scenery | null = null;
 
@@ -164,6 +197,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       scene.remove(item);
       item.geometry.dispose();
     }
+    waterTexture?.dispose();
+    waterTexture = null;
     scenery?.dispose();
     scenery = null;
     if (layers) {
@@ -193,25 +228,13 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     gridMaterial.color.set(board.grid);
     gridMaterial.opacity = board.gridOpacity;
 
-    const segments = Math.min(next, 32);
-    const plane = new PlaneGeometry(next, next, segments, segments);
+    // Agua del tablero: más clara en los bordes y un poco más profunda hacia el centro.
+    const plane = new PlaneGeometry(next, next);
     plane.rotateX(-Math.PI / 2);
     plane.translate(next / 2, 0, next / 2);
-    // Agua del tablero: más clara en los bordes y un poco más profunda hacia el centro.
-    const shallow = new Color(board.shallow);
-    const deep = new Color(board.deep);
-    const mix = new Color();
-    const colors: number[] = [];
-    const positions = plane.getAttribute('position');
-    for (let i = 0; i < positions.count; i += 1) {
-      const dx = (positions.getX(i) - next / 2) / (next / 2);
-      const dz = (positions.getZ(i) - next / 2) / (next / 2);
-      // Degradado circular y suave: con max(|dx|, |dz|) aparecía una arruga visible en las diagonales del tablero.
-      const edge = Math.min(1, (dx * dx + dz * dz) / 2);
-      mix.copy(deep).lerp(shallow, edge * 0.9);
-      colors.push(mix.r, mix.g, mix.b);
-    }
-    plane.setAttribute('color', new Float32BufferAttribute(colors, 3));
+    waterTexture = boardWaterTexture(board);
+    waterMaterial.map = waterTexture;
+    waterMaterial.needsUpdate = true;
     water = new Mesh(plane, waterMaterial);
     scene.add(water);
 

@@ -24,12 +24,12 @@ import {
   MeshLambertMaterial,
   Object3D,
   PlaneGeometry,
-  RepeatWrapping,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
   type Texture,
+  Vector2,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
@@ -74,6 +74,47 @@ const seeded = (seed: number): (() => number) => {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 };
+
+/** Funciones del oleaje del océano (se insertan en el sombreador del material). */
+const OCEAN_HEAD = `
+varying vec2 vWorld;
+uniform float uTime;
+uniform float uGlint;
+uniform vec2 uCenter;
+float oceanHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float oceanNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(oceanHash(i), oceanHash(i + vec2(1.0, 0.0)), f.x),
+    mix(oceanHash(i + vec2(0.0, 1.0)), oceanHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+`;
+
+/** Colorea el océano: manchas de luz grandes que derivan y destellos pequeños que titilan (se apagan con la distancia). */
+const OCEAN_SURFACE = `
+{
+  float swell = oceanNoise(vWorld * 0.16 + vec2(uTime * 0.02, uTime * 0.012)) * 0.6
+              + oceanNoise(vWorld * 0.41 - vec2(uTime * 0.03, uTime * 0.018)) * 0.4;
+  diffuseColor.rgb *= 0.86 + swell * 0.3;
+  vec2 spot = vWorld * 1.7;
+  vec2 cell = floor(spot);
+  float chance = oceanHash(cell);
+  vec2 jitter = vec2(oceanHash(cell + 3.7), oceanHash(cell + 9.1)) - 0.5;
+  float away = length(fract(spot) - 0.5 - jitter * 0.6);
+  float twinkle = pow(0.5 + 0.5 * sin(uTime * (0.8 + chance * 1.4) + chance * 40.0), 3.0);
+  float near = 1.0 - smoothstep(26.0, 60.0, distance(vWorld, uCenter));
+  float glint = smoothstep(0.17, 0.0, away) * step(0.78, chance) * twinkle * near;
+  diffuseColor.rgb += vec3(0.45, 0.85, 1.0) * glint * uGlint * 1.3;
+}
+`;
 
 const makeCanvas = (width: number, height: number): CanvasRenderingContext2D | null => {
   const canvas = document.createElement('canvas');
@@ -157,7 +198,8 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
         flatGlows.set(key, flat);
       }
       const disc = new Mesh(track(flatten(new PlaneGeometry(glow.size, glow.size), 0, 0, 0)), flat);
-      disc.position.set(glow.x, glow.y, glow.z);
+      // Un poco por encima de la poza o la base que ilumina: a la misma altura se peleaban por pintarse y salían manchas.
+      disc.position.set(glow.x, glow.y + 0.03, glow.z);
       group.add(disc);
       return disc;
     }
@@ -198,52 +240,24 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   oceanTexture.colorSpace = SRGBColorSpace;
   const oceanPlane = new PlaneGeometry(oceanSize, oceanSize);
   flatten(oceanPlane, centerX, 0, centerZ);
-  add(oceanPlane, track(new MeshBasicMaterial({ map: oceanTexture })), -0.1);
 
-  const streaks = makeCanvas(256, 256);
-  if (streaks) {
-    streaks.lineCap = 'round';
-    const wrapped = (draw: (dx: number, dy: number) => void): void => {
-      for (const dx of [-256, 0, 256]) for (const dy of [-256, 0, 256]) draw(dx, dy);
-    };
-    for (let i = 0; i < 26; i += 1) {
-      const x = rng() * 256;
-      const y = rng() * 256;
-      const length = 26 + rng() * 40;
-      streaks.strokeStyle = `rgba(255,255,255,${0.35 + rng() * 0.35})`;
-      streaks.lineWidth = 1.5 + rng() * 2;
-      wrapped((dx, dy) => {
-        streaks.beginPath();
-        streaks.moveTo(x + dx, y + dy);
-        streaks.quadraticCurveTo(x + dx + length / 2, y + dy - 5, x + dx + length, y + dy);
-        streaks.stroke();
-      });
-    }
-    for (let i = 0; i < 16; i += 1) {
-      const x = rng() * 256;
-      const y = rng() * 256;
-      const radius = 14 + rng() * 22;
-      wrapped((dx, dy) => {
-        const blob = streaks.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, radius);
-        blob.addColorStop(0, 'rgba(255,255,255,0.16)');
-        blob.addColorStop(1, 'rgba(255,255,255,0)');
-        streaks.fillStyle = blob;
-        streaks.fillRect(x + dx - radius, y + dy - radius, radius * 2, radius * 2);
-      });
-    }
-  }
-  const streakTexture = track(new CanvasTexture(streaks?.canvas ?? document.createElement('canvas')));
-  streakTexture.wrapS = RepeatWrapping;
-  streakTexture.wrapT = RepeatWrapping;
-  streakTexture.colorSpace = SRGBColorSpace;
-  streakTexture.repeat.set(oceanSize / 16, oceanSize / 16);
-  const sparklePlane = new PlaneGeometry(oceanSize, oceanSize);
-  flatten(sparklePlane, centerX, 0, centerZ);
-  add(
-    sparklePlane,
-    track(new MeshBasicMaterial({ map: streakTexture, transparent: true, opacity: look.sparkle, depthWrite: false })),
-    -0.09
-  );
+  // El oleaje y los destellos se calculan en el propio material del océano, por píxel y sin texturas repetidas: manchas
+  // suaves de luz que derivan despacio y puntos que titilan. Antes eran rayas en un patrón que se repetía y se movía en
+  // diagonal, y se veía como papel pintado.
+  const oceanTime = { value: 0 };
+  const oceanMaterial = track(new MeshBasicMaterial({ map: oceanTexture, dithering: true }));
+  oceanMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms['uTime'] = oceanTime;
+    shader.uniforms['uGlint'] = { value: look.sparkle };
+    shader.uniforms['uCenter'] = { value: new Vector2(centerX, centerZ) };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${OCEAN_HEAD}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>\n${OCEAN_SURFACE}`);
+  };
+  add(oceanPlane, oceanMaterial, -0.1);
 
   // ---- Halo de espuma blanca alrededor del muelle (el marco de piedra no lo lleva: el agua queda uniforme) ----
   const stone = look.frame === 'stone';
@@ -347,11 +361,19 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     for (const [cx, cz] of corners) {
       const outX = cx < 0 ? -1 : 1;
       const outZ = cz < 0 ? -1 : 1;
-      rubble(cx + outX * (0.95 + rng() * 0.3), cz + outZ * (0.15 + rng() * 0.3), 0.52 + rng() * 0.18);
-      rubble(cx + outX * (0.1 + rng() * 0.4), cz + outZ * (1.05 + rng() * 0.35), 0.42 + rng() * 0.14);
-      rubble(cx + outX * (1.5 + rng() * 0.5), cz + outZ * (1.2 + rng() * 0.5), 0.3 + rng() * 0.12);
+      // Las esquinas del sur quedan delante de la cámara: allí las rocas van a los lados (hacia fuera del tablero) y
+      // no delante, porque de cerca se veían enormes y tapaban las letras.
+      const front = cz > 0;
+      const reach = front ? 0.12 : 1;
+      rubble(cx + outX * (0.95 + rng() * 0.3), cz + outZ * (0.15 + rng() * 0.3) * reach, 0.52 + rng() * 0.18);
+      rubble(
+        cx + outX * (front ? 1.7 + rng() * 0.4 : 0.1 + rng() * 0.4),
+        cz + outZ * (front ? 0.3 + rng() * 0.4 : 1.05 + rng() * 0.35),
+        0.42 + rng() * 0.14
+      );
+      rubble(cx + outX * (1.5 + rng() * 0.5), cz + outZ * (1.2 + rng() * 0.5) * reach, 0.3 + rng() * 0.12);
       for (let i = 0; i < 4; i += 1) {
-        rubble(cx + outX * (0.4 + rng() * 1.7), cz + outZ * (0.4 + rng() * 1.7), 0.08 + rng() * 0.1);
+        rubble(cx + outX * (0.4 + rng() * 1.7), cz + outZ * (0.4 + rng() * 1.7) * reach, 0.08 + rng() * 0.1);
       }
     }
   } else {
@@ -645,8 +667,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     for (const run of updaters) run(now);
     const delta = lastTime === 0 ? 16 : Math.min(100, now - lastTime);
     lastTime = now;
-    streakTexture.offset.x = (now / 70000) % 1;
-    streakTexture.offset.y = (now / 110000) % 1;
+    oceanTime.value = now / 1000;
     placeBuoys(now);
     for (const entry of clouds) {
       entry.cloud.position.x += (entry.speed * delta) / 1000;

@@ -27,6 +27,8 @@ import {
   Quaternion,
   RingGeometry,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
   SRGBColorSpace,
   TorusGeometry,
   Vector3,
@@ -675,19 +677,47 @@ const lavaRibbon = (width: number, length: number, meander: number): BufferGeome
   return geometry.toNonIndexed();
 };
 
-/** Disco de lava con el núcleo amarillo en el centro y la costra roja en el borde. */
+/**
+ * Disco de lava con el núcleo amarillo en el centro y la costra roja en el borde. Va en varios anillos: con solo el
+ * centro y el borde, cada gajo interpolaba el color por su cuenta y el degradado se veía como una estrella.
+ */
 const lavaPool = (radius: number, x: number, y: number, z: number): BufferGeometry => {
-  const disc = flatten(new CircleGeometry(radius, 20), x, y, z).toNonIndexed();
-  const positions = disc.getAttribute('position');
-  const colors: number[] = [];
+  const rings = 6;
+  const segments = 24;
   const tint = new Color();
-  for (let i = 0; i < positions.count; i += 1) {
-    lavaColor((Math.hypot(positions.getX(i) - x, positions.getZ(i) - z) / radius) * 0.9, tint);
-    colors.push(tint.r, tint.g, tint.b);
+  const positions: number[] = [x, y, z];
+  const colors: number[] = [];
+  lavaColor(0, tint);
+  colors.push(tint.r, tint.g, tint.b);
+  for (let ring = 1; ring <= rings; ring += 1) {
+    const t = ring / rings;
+    lavaColor(t * 0.9, tint);
+    for (let step = 0; step < segments; step += 1) {
+      const angle = (step / segments) * Math.PI * 2;
+      positions.push(x + Math.cos(angle) * radius * t, y, z + Math.sin(angle) * radius * t);
+      colors.push(tint.r, tint.g, tint.b);
+    }
   }
+  const indices: number[] = [];
+  for (let step = 0; step < segments; step += 1) {
+    indices.push(0, 1 + ((step + 1) % segments), 1 + step);
+  }
+  for (let ring = 1; ring < rings; ring += 1) {
+    const inner = 1 + (ring - 1) * segments;
+    const outer = 1 + ring * segments;
+    for (let step = 0; step < segments; step += 1) {
+      const next = (step + 1) % segments;
+      indices.push(inner + step, inner + next, outer + step, inner + next, outer + next, outer + step);
+    }
+  }
+  const normals: number[] = [];
+  for (let i = 0; i < positions.length / 3; i += 1) normals.push(0, 1, 0);
+  const disc = new BufferGeometry();
+  disc.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  disc.setAttribute('normal', new Float32BufferAttribute(normals, 3));
   disc.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  disc.deleteAttribute('uv');
-  return disc;
+  disc.setIndex(indices);
+  return disc.toNonIndexed();
 };
 
 /**
@@ -772,6 +802,148 @@ const lavaCliff = (d: Draw, x: number, z: number, radius: number, height: number
   d.shallows.push(flatten(new CircleGeometry(radius * 1.6, 22), x, -0.06, z));
   d.surf.push(flatten(new RingGeometry(radius * 1.14, radius * 1.21, 22), x, -0.05, z));
   return [crestX, crestZ];
+};
+
+/** Humo del cráter: bocanadas que suben, crecen, se enfrían de naranja a gris y se desvanecen empujadas hacia el este. */
+const smokePlume = (
+  props: Prop[],
+  disposables: { dispose: () => void }[],
+  x: number,
+  z: number,
+  top: number,
+  scale: number
+): void => {
+  // Cada bocanada es un sprite con un círculo difuso: una esfera de pocos polígonos se veía como un hexágono oscuro.
+  const soft = document.createElement('canvas');
+  soft.width = 64;
+  soft.height = 64;
+  const paint = soft.getContext('2d');
+  if (paint) {
+    const radial = paint.createRadialGradient(32, 32, 0, 32, 32, 32);
+    radial.addColorStop(0, 'rgba(255,255,255,0.9)');
+    radial.addColorStop(0.5, 'rgba(255,255,255,0.45)');
+    radial.addColorStop(1, 'rgba(255,255,255,0)');
+    paint.fillStyle = radial;
+    paint.fillRect(0, 0, 64, 64);
+  }
+  const puffTexture = new CanvasTexture(soft);
+  puffTexture.colorSpace = SRGBColorSpace;
+  disposables.push(puffTexture);
+  const group = new Group();
+  const warm = new Color(0x9a4a28);
+  const cool = new Color(0x4a4452);
+  type Puff = { sprite: Sprite; material: SpriteMaterial; phase: number; life: number; sway: number };
+  const puffs: Puff[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const material = new SpriteMaterial({ map: puffTexture, color: cool, transparent: true, opacity: 0, depthWrite: false });
+    disposables.push(material);
+    const sprite = new Sprite(material);
+    group.add(sprite);
+    puffs.push({ sprite, material, phase: i / 8, life: 7 + (i % 3), sway: i * 1.7 });
+  }
+  const place = (now: number): void => {
+    for (const puff of puffs) {
+      const t = (now / (puff.life * 1000) + puff.phase) % 1;
+      puff.sprite.position.set(
+        x + t * scale * 1.1 + Math.sin(t * 5 + puff.sway) * scale * 0.12,
+        top + 0.3 + t * scale * 2.4,
+        z + Math.cos(t * 4 + puff.sway) * scale * 0.12
+      );
+      const size = scale * (0.35 + t * 1.3);
+      puff.sprite.scale.set(size, size, 1);
+      puff.material.color.copy(warm).lerp(cool, Math.min(1, t * 2.2));
+      puff.material.opacity = 0.6 * (1 - t) * Math.min(1, t * 8);
+    }
+  };
+  place(0);
+  props.push({ object: group, update: place });
+};
+
+/**
+ * Volcán de cono: faldas de basalto en tres tramos con una misma pendiente, cráter con un lago de lava y una
+ * fuente encendida, ríos que bajan por varias laderas hasta pozas al pie y humo. A diferencia de las masas del
+ * norte (una sola rampa), este se ve igual de bien desde cualquier lado. Devuelve la boca: [x, z, altura].
+ */
+const coneVolcano = (
+  d: Draw,
+  props: Prop[],
+  disposables: { dispose: () => void }[],
+  x: number,
+  z: number,
+  radius: number,
+  height: number
+): [number, number, number] => {
+  const sides = 9;
+  const apothem = Math.cos(Math.PI / sides);
+  const base = -0.4;
+  const span = height - base;
+  const rim = radius * 0.24;
+  const radiusAt = (y: number): number => radius + (rim - radius) * ((y - base) / span);
+  const [dark, mid, light] = d.tones;
+  const tiers: [number, number, number][] = [
+    [base, base + span * 0.4, dark],
+    [base + span * 0.4, base + span * 0.74, mid],
+    [base + span * 0.74, height, light],
+  ];
+  for (const [low, high, hex] of tiers) {
+    const tier = new CylinderGeometry(radiusAt(high), radiusAt(low), high - low, sides);
+    tier.translate(x, (low + high) / 2, z);
+    d.land.push(painted(tier, hex));
+  }
+
+  // Borde del cráter, lago de lava y la fuente que sube del centro.
+  const lip = new TorusGeometry(rim * 0.98, radius * 0.05, 5, sides);
+  lip.rotateX(Math.PI / 2);
+  lip.translate(x, height + 0.02, z);
+  d.land.push(painted(lip, light));
+  d.lamps.push(lavaPool(rim * 0.92, x, height + 0.04, z));
+  const flame = new ConeGeometry(rim * 0.55, rim * 1.1, 6);
+  flame.translate(x, height + 0.05 + rim * 0.55, z);
+  d.lamps.push(painted(flame, 0xff7a1a));
+  const fountain = new ConeGeometry(rim * 0.3, rim * 1.7, 6);
+  fountain.translate(x, height + 0.05 + rim * 0.85, z);
+  d.lamps.push(painted(fountain, 0xffd04a));
+
+  // Cuatro ríos de lava, cada uno sobre el centro de una faceta (así el río queda plano sobre la ladera).
+  const crest = rim * apothem;
+  const foot = radiusAt(0) * apothem;
+  const run = foot - crest;
+  const theta = Math.atan2(height, run);
+  const length = Math.hypot(run, height);
+  const lift = 0.05;
+  for (const facet of [8, 1, 3, 6]) {
+    const flow = ((facet + 0.5) * Math.PI * 2) / sides;
+    const flowX = Math.sin(flow);
+    const flowZ = Math.cos(flow);
+    const ribbon = lavaRibbon(radius * 0.34, length, d.rng() * 6);
+    ribbon.rotateX(theta);
+    ribbon.rotateY(flow);
+    const middle = (crest + foot) / 2;
+    ribbon.translate(
+      x + flowX * (middle + Math.sin(theta) * lift),
+      height / 2 + Math.cos(theta) * lift,
+      z + flowZ * (middle + Math.sin(theta) * lift)
+    );
+    d.lamps.push(ribbon);
+    const poolX = x + flowX * (foot + radius * 0.1);
+    const poolZ = z + flowZ * (foot + radius * 0.1);
+    d.lamps.push(lavaPool(radius * 0.17, poolX, 0.03, poolZ));
+    d.glows.push({ x: poolX, y: 0.03, z: poolZ, size: radius * 1.5, color: 0xff6a1a, opacity: 0.65, ground: true });
+  }
+
+  // Rocas caídas al pie, entre los ríos, y el agua clara con su borde luminoso alrededor.
+  for (let i = 0; i < 9; i += 1) {
+    if (i % 3 === 2) continue;
+    const angle = ((i + d.rng() * 0.3) * Math.PI * 2) / sides;
+    const out = radius * (1.02 + d.rng() * 0.12);
+    rock(d, x + Math.sin(angle) * out, -0.1, z + Math.cos(angle) * out, radius * (0.08 + d.rng() * 0.07), d.rng() > 0.5 ? dark : mid);
+  }
+  d.shallows.push(flatten(new CircleGeometry(radius * 1.75, 24), x, -0.06, z));
+  d.surf.push(flatten(new RingGeometry(radius * 1.28, radius * 1.35, 24), x, -0.05, z));
+  d.glows.push({ x, y: height + 0.5, z, size: radius * 2.6, color: 0xff7a1a, opacity: 0.75, ground: false });
+  d.glows.push({ x, y: height * 0.45, z, size: radius * 2.2, color: 0xff6a1a, opacity: 0.25, ground: false });
+  smokePlume(props, disposables, x, z, height + rim, radius);
+  return [x, z, height];
 };
 
 /** Pieza de ruina con su posición local (`lx`, `ly`, `lz`) dentro de un conjunto girado y escalado. */
@@ -956,18 +1128,20 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
   const axis = (v: number): number => (v < 0 ? v * spread : v > 12 ? size + (v - 12) * spread : (v * size) / 12);
   const at = (rx: number, rz: number): [number, number] => [axis(rx), axis(rz)];
 
-  // Tres masas de roca con su río de lava en las esquinas (en la cuarta, hacia nosotros, hay una isla con ruinas).
+  // Dos masas de roca con su río de lava al norte; al sureste, un volcán de cono con ríos por todas sus laderas; al
+  // suroeste, la isla con ruinas.
   const emitters: [number, number, number][] = [];
   const masses: [number, number, number, number, number][] = [
     [-5, -5.2, 3.3, 3.7, 0],
     [17, -5.2, 3.4, 4, 0],
-    [16.2, 13.4, 2.8, 3, -0.6],
   ];
   for (const [rx, rz, radius, height, flow] of masses) {
     const [x, z] = at(rx, rz);
     const [crestX, crestZ] = lavaCliff(d, x, z, radius * grow, height * grow, flow);
     emitters.push([crestX, crestZ, height * grow]);
   }
+  const [coneX, coneZ] = at(16.8, 10.6);
+  emitters.push(coneVolcano(d, props, disposables, coneX, coneZ, 2 * grow, 3.7 * grow));
 
   // Ruinas: columnas al norte y al oeste, arcos al nordeste, columnas sueltas y un arco al este.
   const [northX, northZ] = at(1, -4.4);
@@ -984,7 +1158,7 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
   }
   const [stripX, stripZ] = at(-3.2, 9.6);
   colonnade(d, stripX, stripZ, 1.25, 3, grow * 0.8);
-  const [eastArchX, eastArchZ] = at(14.8, 8.8);
+  const [eastArchX, eastArchZ] = at(15.6, 14.8);
   arch(d, eastArchX, eastArchZ, 0.5, grow * 0.7);
   rock(d, eastArchX + 1.4, -0.1, eastArchZ + 0.5, 0.5, d.tones[2]);
 
@@ -1007,8 +1181,9 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
   column(d, ruinTop, 0.1, 0.1, 1.2, true);
   column(d, ruinTop, 1, -0.1, 2, false);
 
-  const [shardsX, shardsZ] = at(2.6, 15);
-  shards(d, shardsX, shardsZ, grow);
+  // Las lajas quedan al suroeste y bajas: delante del tablero, de cerca, se veían enormes y tapaban las letras.
+  const [shardsX, shardsZ] = at(-2.2, 16.6);
+  shards(d, shardsX, shardsZ, grow * 0.7);
   const torches: [number, number][] = [[-3.8, 13.2], [6.6, 14.6]];
   for (const [rx, rz] of torches) {
     const [x, z] = at(rx, rz);
