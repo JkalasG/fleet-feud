@@ -1,13 +1,25 @@
 // Vista previa local: simula el servidor con datos fijos para revisar el aspecto sin Reddit.
 // Uso: ?mode=2d|3d&lang=en|es&view=enemy|mine|poll&act=shoot|move
+// ?theme=archipelago|canyon|atoll|graveyard elige el mapa de fondo (por defecto rota según el día).
+import { themeForDay } from '/src/client/seaView.ts';
 const q = new URLSearchParams(location.search);
 localStorage.setItem('fleet-feud:mode', q.get('mode') ?? '3d');
 localStorage.setItem('fleet-feud:lang', q.get('lang') ?? 'en');
 for (const k of ['aim', 'mine', 'after-shot', 'spy']) localStorage.setItem(`fleet-feud:hint:${k}`, '1');
 
+// Busca un día cuyo mapa sea el pedido con ?theme=...
+const pickDay = () => {
+  const wanted = q.get('theme');
+  for (let d = 1; wanted && d <= 90; d += 1) {
+    const candidate = `2026-12-${String(d).padStart(2, '0')}`;
+    if (themeForDay(candidate) === wanted) return candidate;
+  }
+  return '2026-12-02';
+};
+
 const now = Date.now();
 const battle = {
-  day: '2026-12-02', question: 'Pineapple on pizza?', optionA: 'Pineapple', optionB: 'No Pineapple',
+  day: pickDay(), question: 'Pineapple on pizza?', optionA: 'Pineapple', optionB: 'No Pineapple',
   emojiA: '🍍', emojiB: '🚫', suggestedBy: '', status: 'open', endsAt: now + 5 * 3600e3,
   countA: 7, countB: 6, sizeA: 12, sizeB: 12, percentA: 16, percentB: 33, winner: '',
 };

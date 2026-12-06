@@ -7,9 +7,7 @@ import {
   CanvasTexture,
   CircleGeometry,
   Color,
-  ConeGeometry,
   CylinderGeometry,
-  DodecahedronGeometry,
   DoubleSide,
   DynamicDrawUsage,
   Float32BufferAttribute,
@@ -24,16 +22,19 @@ import {
   Object3D,
   PlaneGeometry,
   RepeatWrapping,
-  RingGeometry,
   SphereGeometry,
   SRGBColorSpace,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
+import { buildLandscape, themeLook } from './landscapes.ts';
 import { painted } from './paint.ts';
+import type { SceneTheme } from './seaView.ts';
 
 export type Scenery = {
   group: Group;
+  /** Color de la bruma lejana del mapa (la escena lo usa para la niebla y el fondo). */
+  haze: number;
   /** Mueve nubes, gaviotas, boyas y el brillo del mar. `now` en milisegundos. */
   update: (now: number) => void;
   dispose: () => void;
@@ -44,7 +45,6 @@ type Parts = BufferGeometry[];
 const WOOD_DARK = 0x7b4a2a;
 const WOOD_POST = 0x5f3920;
 const WOOD_TOP = 0xd7ad74;
-const SAND = 0xf3e2ab;
 
 /** Generador pseudoaleatorio con semilla: el paisaje es idéntico en cada partida. */
 const seeded = (seed: number): (() => number) => {
@@ -65,7 +65,7 @@ const makeCanvas = (width: number, height: number): CanvasRenderingContext2D | n
   return canvas.getContext('2d');
 };
 
-export const createScenery = (size: number): Scenery => {
+export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const group = new Group();
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -77,6 +77,7 @@ export const createScenery = (size: number): Scenery => {
   const centerZ = half;
   const spread = Math.max(1, half / 6);
   const rng = seeded(size * 7919 + 13);
+  const updaters: ((now: number) => void)[] = [];
 
   const add = (geometry: BufferGeometry, material: Material, y = 0): Mesh => {
     const mesh = new Mesh(track(geometry), material);
@@ -107,17 +108,11 @@ export const createScenery = (size: number): Scenery => {
 
   // ---- Océano: degradado radial (turquesa junto al tablero, azul profundo lejos) y brillo que se desplaza ----
   const oceanSize = 260 + size * 8;
+  const look = themeLook(theme, half, oceanSize / 2);
   const gradient = makeCanvas(512, 512);
   if (gradient) {
     const radial = gradient.createRadialGradient(256, 256, 0, 256, 256, 256);
-    const stops: [number, string][] = [
-      [0, '#46dccb'],
-      [half + 3, '#2fc6c5'],
-      [half + 9, '#1ea6d2'],
-      [half + 18, '#1678bd'],
-      [half + 38, '#0c4f92'],
-      [oceanSize / 2, '#08386c'],
-    ];
+    const stops = look.stops;
     for (const [distance, color] of stops) radial.addColorStop(Math.min(1, distance / (oceanSize / 2)), color);
     gradient.fillStyle = radial;
     gradient.fillRect(0, 0, 512, 512);
@@ -169,7 +164,7 @@ export const createScenery = (size: number): Scenery => {
   flatten(sparklePlane, centerX, 0, centerZ);
   add(
     sparklePlane,
-    track(new MeshBasicMaterial({ map: streakTexture, transparent: true, opacity: 0.4, depthWrite: false })),
+    track(new MeshBasicMaterial({ map: streakTexture, transparent: true, opacity: look.sparkle, depthWrite: false })),
     -0.09
   );
 
@@ -281,153 +276,21 @@ export const createScenery = (size: number): Scenery => {
     add(labelMerged, track(new MeshBasicMaterial({ map: atlasTexture, transparent: true, depthWrite: false })));
   }
 
-  // ---- Islas, faro, rocas y montañas lejanas ----
-  const land: Parts = [];
-  const shallows: Parts = [];
-  const surf: Parts = [];
-
-  const palm = (x: number, y: number, z: number, height: number, lean: number, spin: number): void => {
-    const trunk = new CylinderGeometry(0.035, 0.065, height, 5);
-    trunk.translate(0, height / 2, 0);
-    trunk.rotateZ(lean);
-    trunk.rotateY(spin);
-    trunk.translate(x, y, z);
-    land.push(painted(trunk, 0x8b5a2b));
-    const topX = x + -Math.sin(lean) * height * Math.cos(spin);
-    const topY = y + Math.cos(lean) * height;
-    const topZ = z + Math.sin(lean) * height * Math.sin(spin);
-    for (let i = 0; i < 6; i += 1) {
-      const leaf = new ConeGeometry(0.1, 0.78, 4);
-      leaf.translate(0, 0.39, 0);
-      leaf.rotateZ(-Math.PI / 2 - 0.45);
-      leaf.scale(1, 0.5, 2.3);
-      leaf.rotateY((i / 6) * Math.PI * 2 + spin);
-      leaf.translate(topX, topY, topZ);
-      land.push(painted(leaf, i % 2 === 0 ? 0x2fa655 : 0x47bf64));
-    }
-  };
-
-  const rock = (x: number, y: number, z: number, radius: number): void => {
-    const stone = new DodecahedronGeometry(radius, 0);
-    stone.scale(1, 0.7 + rng() * 0.4, 1);
-    stone.rotateY(rng() * 6);
-    stone.translate(x, y + radius * 0.35, z);
-    land.push(painted(stone, rng() > 0.5 ? 0x8b929c : 0x6f7782));
-  };
-
-  const lagoon = (x: number, z: number, radius: number): void => {
-    shallows.push(flatten(new CircleGeometry(radius * 1.9, 24), x, -0.06, z));
-    surf.push(flatten(new RingGeometry(radius * 1.12, radius * 1.4, 24), x, -0.05, z));
-  };
-
-  const island = (x: number, z: number, radius: number, kind: 'palm' | 'rock' | 'lighthouse'): void => {
-    const base = new CylinderGeometry(radius * 0.95, radius * 1.2, 0.5, 10);
-    base.translate(x, -0.12, z);
-    land.push(painted(base, kind === 'rock' ? 0x9aa1a9 : SAND));
-    lagoon(x, z, radius);
-    if (kind === 'rock') {
-      for (let i = 0; i < 4; i += 1) {
-        const angle = rng() * Math.PI * 2;
-        rock(x + Math.cos(angle) * radius * 0.45, 0.1, z + Math.sin(angle) * radius * 0.45, radius * (0.35 + rng() * 0.3));
-      }
-      return;
-    }
-    const grass = new CylinderGeometry(radius * 0.72, radius * 0.88, 0.26, 9);
-    grass.translate(x, 0.24, z);
-    land.push(painted(grass, 0x62c46a));
-    if (kind === 'lighthouse') {
-      rock(x + radius * 0.4, 0.2, z + radius * 0.3, radius * 0.4);
-      rock(x - radius * 0.45, 0.2, z - radius * 0.1, radius * 0.32);
-      const bands = [0xf6f6f6, 0xe04646, 0xf6f6f6, 0xe04646];
-      bands.forEach((hex, index) => {
-        const bottom = 0.52 - index * 0.04;
-        const top = 0.52 - (index + 1) * 0.04;
-        const part = new CylinderGeometry(top, bottom, 0.8, 10);
-        part.translate(x, 0.37 + 0.4 + index * 0.8, z);
-        land.push(painted(part, hex));
-      });
-      const gallery = new CylinderGeometry(0.5, 0.42, 0.14, 10);
-      gallery.translate(x, 3.97, z);
-      land.push(painted(gallery, 0x3b3f4a));
-      const roof = new ConeGeometry(0.36, 0.5, 10);
-      roof.translate(x, 4.5, z);
-      land.push(painted(roof, 0xe04646));
-      const lantern = new CylinderGeometry(0.26, 0.26, 0.34, 10);
-      lantern.translate(x, 4.2, z);
-      lamps.push(painted(lantern, 0xffe9a0));
-      return;
-    }
-    const hill = new ConeGeometry(radius * 0.52, radius * 0.9, 7);
-    hill.translate(x + radius * (rng() - 0.5) * 0.3, 0.35 + radius * 0.45, z + radius * (rng() - 0.5) * 0.3);
-    land.push(painted(hill, 0x3f9d57));
-    const palms = 2 + Math.floor(rng() * 2);
-    for (let i = 0; i < palms; i += 1) {
-      const angle = rng() * Math.PI * 2;
-      palm(
-        x + Math.cos(angle) * radius * 0.55,
-        0.35,
-        z + Math.sin(angle) * radius * 0.55,
-        1.1 + rng() * 0.5,
-        0.15 + rng() * 0.2,
-        angle
-      );
-    }
-    rock(x + radius * 0.7, 0.05, z - radius * 0.2, 0.28);
-  };
-
-  const mountain = (x: number, z: number, radius: number, height: number): void => {
-    const foot = new CylinderGeometry(radius * 0.85, radius * 1.1, 1, 9);
-    foot.translate(x, 0.2, z);
-    land.push(painted(foot, 0x5a8f97));
-    const peak = new ConeGeometry(radius, height, 7);
-    peak.translate(x, height / 2 + 0.6, z);
-    land.push(painted(peak, 0x78a9b4));
-    const cap = new ConeGeometry(radius * 0.4, height * 0.4, 7);
-    cap.translate(x, height * 0.8 + 0.6, z);
-    land.push(painted(cap, 0xf2f8fa));
-  };
-
-  const polar = (angle: number, distance: number): [number, number] => {
-    const radians = (angle * Math.PI) / 180;
-    return [centerX + Math.sin(radians) * distance, centerZ - Math.cos(radians) * distance];
-  };
-  const out = (extra: number): number => half + extra * spread;
-  const islands: { a: number; d: number; r: number; kind: 'palm' | 'rock' | 'lighthouse' }[] = [
-    { a: -38, d: out(9), r: 2.4, kind: 'palm' },
-    { a: 36, d: out(10.5), r: 2.9, kind: 'lighthouse' },
-    { a: -80, d: out(8), r: 1.9, kind: 'rock' },
-    { a: 84, d: out(7.5), r: 2.1, kind: 'palm' },
-    { a: -108, d: out(12), r: 2.3, kind: 'palm' },
-    { a: 112, d: out(13), r: 2.2, kind: 'rock' },
-    { a: 6, d: out(19), r: 3.4, kind: 'palm' },
-  ];
-  for (const spec of islands) {
-    const [x, z] = polar(spec.a, spec.d);
-    island(x, z, spec.r * Math.min(spread, 1.8), spec.kind);
+  // ---- Paisaje del mapa del día: islas, acantilados, atolón o cementerio de barcos ----
+  const landscape = buildLandscape(theme, { size, half, centerX, centerZ, spread, rng });
+  for (const item of landscape.disposables) track(item);
+  for (const prop of landscape.props) {
+    group.add(prop.object);
+    if (prop.update) updaters.push(prop.update);
   }
-  for (const spec of [
-    { a: -14, d: out(30), r: 8, h: 7 },
-    { a: 14, d: out(35), r: 10, h: 9 },
-    { a: -40, d: out(32), r: 6, h: 5 },
-    { a: 44, d: out(31), r: 7, h: 6 },
-  ]) {
-    const [x, z] = polar(spec.a, spec.d);
-    mountain(x, z, spec.r * Math.min(spread, 1.8), spec.h * Math.min(spread, 1.8));
-  }
-  for (let i = 0; i < 9; i += 1) {
-    const [x, z] = polar(rng() * 360, out(4.5 + rng() * 3));
-    const radius = 0.25 + rng() * 0.3;
-    rock(x, -0.1, z, radius);
-    surf.push(flatten(new RingGeometry(radius * 1.2, radius * 1.9, 14), x, -0.05, z));
-  }
-
-  const landMerged = mergeGeometries(land);
+  const mergeAll = (parts: Parts): BufferGeometry | null => (parts.length > 0 ? mergeGeometries(parts) : null);
+  const landMerged = mergeAll(landscape.land);
   if (landMerged) add(landMerged, solid);
-  const lampMerged = mergeGeometries(lamps);
+  const lampMerged = mergeAll([...lamps, ...landscape.lamps]);
   if (lampMerged) add(lampMerged, glowing);
-  const shallowsMerged = mergeGeometries(shallows);
+  const shallowsMerged = mergeAll(landscape.shallows);
   if (shallowsMerged) add(shallowsMerged, translucent(0x7ff2e2, 0.5), 0);
-  const surfMerged = mergeGeometries(surf);
+  const surfMerged = mergeAll(landscape.surf);
   if (surfMerged) add(surfMerged, translucent(0xffffff, 0.6), 0);
 
   // ---- Boyas con cuerda alrededor del muelle ----
@@ -548,6 +411,7 @@ export const createScenery = (size: number): Scenery => {
 
   let lastTime = 0;
   const update = (now: number): void => {
+    for (const run of updaters) run(now);
     const delta = lastTime === 0 ? 16 : Math.min(100, now - lastTime);
     lastTime = now;
     streakTexture.offset.x = (now / 70000) % 1;
@@ -579,5 +443,5 @@ export const createScenery = (size: number): Scenery => {
     buoys.dispose();
   };
 
-  return { group, update, dispose };
+  return { group, haze: look.haze, update, dispose };
 };

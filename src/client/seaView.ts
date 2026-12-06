@@ -4,10 +4,24 @@ import type { Side } from '../shared/victory.ts';
 
 export type Ally = Cell & { alive: boolean };
 
+/** Mapa de fondo del mar 3D (el 2D lo ignora). Cambia cada día. */
+export type SceneTheme = 'archipelago' | 'canyon' | 'atoll' | 'graveyard';
+
+export const SCENE_THEMES: SceneTheme[] = ['archipelago', 'canyon', 'atoll', 'graveyard'];
+
+/** Mapa del día: siempre el mismo para un día dado (el texto de la fecha decide). */
+export const themeForDay = (day: string): SceneTheme => {
+  let hash = 0;
+  for (const character of day) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
+  return SCENE_THEMES[hash % SCENE_THEMES.length] ?? 'archipelago';
+};
+
 export type BoardData = {
   size: number;
   /** Bando del jugador, para colorear a los aliados. */
   side: Side;
+  /** Mapa de fondo (solo lo usa el mar 3D). */
+  theme: SceneTheme;
   hits: Cell[];
   waters: Cell[];
   /** Barcos enemigos descubiertos por espionaje. */
@@ -45,9 +59,10 @@ export type SeaView = {
   dispose: () => void;
 };
 
-export const emptyBoard = (size: number, side: Side): BoardData => ({
+export const emptyBoard = (size: number, side: Side, theme: SceneTheme = 'archipelago'): BoardData => ({
   size,
   side,
+  theme,
   hits: [],
   waters: [],
   spotted: [],
