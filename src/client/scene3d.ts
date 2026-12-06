@@ -37,7 +37,7 @@ import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { createScenery, type Scenery } from './scenery.ts';
 import { buildShipGeometries } from './shipModel.ts';
-import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
+import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
 
 const TILT = (42 * Math.PI) / 180;
 const FOV = 50;
@@ -91,7 +91,6 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const target = new Vector3(5, 0, 5);
   let distance = 14;
   let size = 10;
-  let theme: SceneTheme = 'archipelago';
 
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -196,11 +195,8 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     scene.add(water);
 
     // Océano abierto, islas, muelle con coordenadas, boyas, nubes y gaviotas.
-    scenery = createScenery(next, theme);
+    scenery = createScenery(next);
     scene.add(scenery.group);
-    // La bruma lejana y el fondo toman el color del mapa.
-    if (scene.fog instanceof Fog) scene.fog.color.set(scenery.haze);
-    renderer.setClearColor(scenery.haze);
 
     // Toda la cuadrícula es una sola geometría de líneas.
     const lines: number[] = [];
@@ -603,8 +599,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const draw = (next: BoardData): void => {
     if (disposed) return;
     data = next;
-    if (next.size !== size || next.theme !== theme || !layers) {
-      theme = next.theme;
+    if (next.size !== size || !layers) {
       buildSea(next.size);
       fitView();
     }

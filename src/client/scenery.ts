@@ -27,14 +27,11 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
-import { buildLandscape, themeLook } from './landscapes.ts';
+import { buildLandscape } from './archipelago.ts';
 import { painted } from './paint.ts';
-import type { SceneTheme } from './seaView.ts';
 
 export type Scenery = {
   group: Group;
-  /** Color de la bruma lejana del mapa (la escena lo usa para la niebla y el fondo). */
-  haze: number;
   /** Mueve nubes, gaviotas, boyas y el brillo del mar. `now` en milisegundos. */
   update: (now: number) => void;
   dispose: () => void;
@@ -65,7 +62,7 @@ const makeCanvas = (width: number, height: number): CanvasRenderingContext2D | n
   return canvas.getContext('2d');
 };
 
-export const createScenery = (size: number, theme: SceneTheme): Scenery => {
+export const createScenery = (size: number): Scenery => {
   const group = new Group();
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -77,7 +74,6 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const centerZ = half;
   const spread = Math.max(1, half / 6);
   const rng = seeded(size * 7919 + 13);
-  const updaters: ((now: number) => void)[] = [];
 
   const add = (geometry: BufferGeometry, material: Material, y = 0): Mesh => {
     const mesh = new Mesh(track(geometry), material);
@@ -108,11 +104,18 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
 
   // ---- Océano: degradado radial (turquesa junto al tablero, azul profundo lejos) y brillo que se desplaza ----
   const oceanSize = 260 + size * 8;
-  const look = themeLook(theme, half, oceanSize / 2);
   const gradient = makeCanvas(512, 512);
   if (gradient) {
     const radial = gradient.createRadialGradient(256, 256, 0, 256, 256, 256);
-    const stops = look.stops;
+    // Turquesa junto al tablero, azul intenso en medio y azul profundo lejos.
+    const stops: [number, string][] = [
+      [0, '#40dccb'],
+      [half + 3, '#25c4d6'],
+      [half + 9, '#14a0e6'],
+      [half + 18, '#0f7ad8'],
+      [half + 38, '#0a56ad'],
+      [oceanSize / 2, '#083d82'],
+    ];
     for (const [distance, color] of stops) radial.addColorStop(Math.min(1, distance / (oceanSize / 2)), color);
     gradient.fillStyle = radial;
     gradient.fillRect(0, 0, 512, 512);
@@ -164,7 +167,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   flatten(sparklePlane, centerX, 0, centerZ);
   add(
     sparklePlane,
-    track(new MeshBasicMaterial({ map: streakTexture, transparent: true, opacity: look.sparkle, depthWrite: false })),
+    track(new MeshBasicMaterial({ map: streakTexture, transparent: true, opacity: 0.42, depthWrite: false })),
     -0.09
   );
 
@@ -276,13 +279,8 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     add(labelMerged, track(new MeshBasicMaterial({ map: atlasTexture, transparent: true, depthWrite: false })));
   }
 
-  // ---- Paisaje del mapa del día: islas, acantilados, atolón o cementerio de barcos ----
-  const landscape = buildLandscape(theme, { size, half, centerX, centerZ, spread, rng });
-  for (const item of landscape.disposables) track(item);
-  for (const prop of landscape.props) {
-    group.add(prop.object);
-    if (prop.update) updaters.push(prop.update);
-  }
+  // ---- Archipiélago: islas, faro, rocas y montañas lejanas ----
+  const landscape = buildLandscape({ half, centerX, centerZ, spread, rng });
   const mergeAll = (parts: Parts): BufferGeometry | null => (parts.length > 0 ? mergeGeometries(parts) : null);
   const landMerged = mergeAll(landscape.land);
   if (landMerged) add(landMerged, solid);
@@ -411,7 +409,6 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
 
   let lastTime = 0;
   const update = (now: number): void => {
-    for (const run of updaters) run(now);
     const delta = lastTime === 0 ? 16 : Math.min(100, now - lastTime);
     lastTime = now;
     streakTexture.offset.x = (now / 70000) % 1;
@@ -443,5 +440,5 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     buoys.dispose();
   };
 
-  return { group, haze: look.haze, update, dispose };
+  return { group, update, dispose };
 };

@@ -9,7 +9,7 @@ import { hint, showRules } from './hints.ts';
 import { showLeaderboard } from './leaderboard.ts';
 import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
-import { emptyBoard, themeForDay, type BoardData } from './seaView.ts';
+import { emptyBoard, type BoardData } from './seaView.ts';
 import type { GameState } from '../shared/protocol.ts';
 import { areaCells, cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { rankForXp } from '../shared/progression.ts';
@@ -112,7 +112,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     if (tab === 'enemy') {
       const area = selected ? areaCells(selected, me.alive ? me.shotShape : me.spyShape, sizes().enemy) : [];
       return {
-        ...emptyBoard(sizes().enemy, side, themeForDay(state.battle.day)),
+        ...emptyBoard(sizes().enemy, side),
         hits: enemy?.shots.filter((s) => s.result === 'hit') ?? [],
         waters: enemy?.shots.filter((s) => s.result === 'water') ?? [],
         spotted: enemy?.spotted ?? [],
@@ -125,7 +125,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const allies = mine?.allies ?? [];
     const blocked: Cell[] = moveMode ? [...incoming, ...allies, me.cell] : [];
     return {
-      ...emptyBoard(sizes().mine, side, themeForDay(state.battle.day)),
+      ...emptyBoard(sizes().mine, side),
       hits: incoming.filter((s) => s.result === 'hit'),
       waters: incoming.filter((s) => s.result === 'water'),
       allies,
