@@ -152,8 +152,17 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const right = mineFirst
       ? { symbol: '●', name: battle.optionB, percent: battle.percentB, cls: 'b' }
       : { symbol: '▲', name: battle.optionA, percent: battle.percentA, cls: 'a' };
-    const score = (s: typeof left): HTMLElement =>
-      el('div', `score ${s.cls}`, `${s.symbol} ${s.name} ${s.percent}%`);
+    // Cada bando: nombre, porcentaje grande y una barra que se llena (la de la derecha crece hacia la izquierda).
+    const score = (s: typeof left, place: 'left' | 'right'): HTMLElement => {
+      const fill = el('i', 'score-fill');
+      fill.style.width = `${Math.max(3, Math.min(100, s.percent))}%`;
+      return el(
+        'div',
+        `score ${s.cls} ${place}`,
+        el('div', 'score-row', el('span', 'score-name', `${s.symbol} ${s.name}`), el('strong', 'score-pct', `${s.percent}%`)),
+        el('div', 'score-bar', fill)
+      );
+    };
     const help = el('button', 'mode-toggle secondary', 'ⓘ');
     help.addEventListener('click', showRules);
     const board = practice
@@ -166,7 +175,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       await sea.setMode(sea.mode() === '3d' ? '2d' : '3d');
     });
     header.replaceChildren(
-      el('div', 'scoreboard', score(left), score(right)),
+      el('div', 'scoreboard', score(left, 'left'), el('span', 'vs', 'VS'), score(right, 'right')),
       el(
         'div',
         'toolbar',
@@ -176,9 +185,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
           practice
             ? tr('👻 PRACTICE · no XP', '👻 PRÁCTICA · sin XP')
             : open
-              ? tr(`${formatTimeLeft(battle.endsAt - now())} left`, `quedan ${formatTimeLeft(battle.endsAt - now())}`)
-              : tr('closed', 'cerrada')
+              ? tr(`⏳ ${formatTimeLeft(battle.endsAt - now())} left`, `⏳ quedan ${formatTimeLeft(battle.endsAt - now())}`)
+              : tr('🔒 closed', '🔒 cerrada')
         ),
+        el('span', 'spacer'),
         me && !me.alive ? el('span', 'pill', tr('🕵️ SPY', '🕵️ ESPÍA')) : '',
         toggle,
         board,
@@ -262,7 +272,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       status.textContent = '';
     } else if (!selected) {
       actionButton.disabled = true;
-      actionButton.textContent = spying ? tr('Tap a square to scan', 'Toca una casilla para escanear') : tr('Tap a square to aim', 'Toca una casilla para apuntar');
+      actionButton.textContent = spying ? tr('🕵️ Tap a square to scan', '🕵️ Toca una casilla para escanear') : tr('🎯 Tap a square to aim', '🎯 Toca una casilla para apuntar');
       status.textContent = '';
     } else {
       actionButton.disabled = false;
