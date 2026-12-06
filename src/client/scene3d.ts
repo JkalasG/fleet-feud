@@ -63,7 +63,8 @@ const centerOf = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 
 
 export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOptions): SeaView => {
   const renderer = new WebGLRenderer({
-    antialias: false,
+    // Suavizado de bordes: sin él, las siluetas de rocas, islas y lava salen dentadas (pixeladas).
+    antialias: true,
     powerPreference: 'low-power',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -205,7 +206,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     for (let i = 0; i < positions.count; i += 1) {
       const dx = (positions.getX(i) - next / 2) / (next / 2);
       const dz = (positions.getZ(i) - next / 2) / (next / 2);
-      const edge = Math.min(1, Math.max(Math.abs(dx), Math.abs(dz)) ** 2);
+      // Degradado circular y suave: con max(|dx|, |dz|) aparecía una arruga visible en las diagonales del tablero.
+      const edge = Math.min(1, (dx * dx + dz * dz) / 2);
       mix.copy(deep).lerp(shallow, edge * 0.9);
       colors.push(mix.r, mix.g, mix.b);
     }

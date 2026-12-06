@@ -11,6 +11,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
+  Color,
   ConeGeometry,
   CylinderGeometry,
   DodecahedronGeometry,
@@ -615,6 +616,80 @@ const shore = (d: Draw, x: number, z: number, radiusX: number, radiusZ: number, 
   d.surf.push(lay(new RingGeometry(0.96, 1.04, 20), -0.05));
 };
 
+/** Degradado de la lava: de dentro (0, núcleo amarillo) a fuera (1, costra roja oscura). */
+const LAVA_RAMP: [number, number][] = [
+  [0, 0xffe27a],
+  [0.25, 0xffc23a],
+  [0.55, 0xff8a1f],
+  [0.85, 0xd8360f],
+  [1, 0x8f1f08],
+];
+
+const lavaColor = (amount: number, into: Color): Color => {
+  for (let i = 1; i < LAVA_RAMP.length; i += 1) {
+    const low = LAVA_RAMP[i - 1];
+    const high = LAVA_RAMP[i];
+    if (!low || !high || amount > high[0]) continue;
+    return into.set(low[1]).lerp(new Color(high[1]), (amount - low[0]) / (high[0] - low[0]));
+  }
+  return into.set(LAVA_RAMP[LAVA_RAMP.length - 1]?.[1] ?? 0x8f1f08);
+};
+
+/**
+ * Cinta plana de lava en el plano XZ (de z = -length/2 a z = +length/2): se ensancha hacia abajo, serpentea y
+ * tiene un degradado continuo de color (sin tramos ni franjas sueltas, que se verían como escalones).
+ */
+const lavaRibbon = (width: number, length: number, meander: number): BufferGeometry => {
+  const rows = 18;
+  const across = [-1, -0.8, -0.5, -0.2, 0, 0.2, 0.5, 0.8, 1];
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const tint = new Color();
+  for (let row = 0; row <= rows; row += 1) {
+    const t = row / rows;
+    const half = (width * (0.4 + 0.38 * t) * (1 + Math.sin(t * 17 + meander) * 0.07)) / 2;
+    const sway = Math.sin(meander + t * 5) * width * 0.08;
+    // Franjas de calor que bajan por el río: el núcleo se aviva y se apaga a lo largo.
+    const heat = 0.5 + 0.5 * Math.sin(t * 13 + meander);
+    for (const u of across) {
+      const edge = Math.abs(u);
+      positions.push(sway + u * half, 0, -length / 2 + t * length);
+      lavaColor(Math.min(1, edge + (0.5 - heat) * 0.18 * (1 - edge)), tint);
+      colors.push(tint.r, tint.g, tint.b);
+    }
+  }
+  const columns = across.length;
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns - 1; column += 1) {
+      const a = row * columns + column;
+      const b = a + columns;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry.toNonIndexed();
+};
+
+/** Disco de lava con el núcleo amarillo en el centro y la costra roja en el borde. */
+const lavaPool = (radius: number, x: number, y: number, z: number): BufferGeometry => {
+  const disc = flatten(new CircleGeometry(radius, 20), x, y, z).toNonIndexed();
+  const positions = disc.getAttribute('position');
+  const colors: number[] = [];
+  const tint = new Color();
+  for (let i = 0; i < positions.count; i += 1) {
+    lavaColor((Math.hypot(positions.getX(i) - x, positions.getZ(i) - z) / radius) * 0.9, tint);
+    colors.push(tint.r, tint.g, tint.b);
+  }
+  disc.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  disc.deleteAttribute('uv');
+  return disc;
+};
+
 /**
  * Masa de roca de basalto (varias columnas inclinadas, la más alta al fondo) de cuya cima baja un río
  * de lava ancho por una rampa hasta una poza en el agua. `flow` es el ángulo hacia el que corre la
@@ -668,8 +743,7 @@ const lavaCliff = (d: Draw, x: number, z: number, radius: number, height: number
   const length = Math.hypot(run, height);
   const normal = new Vector3(flowX * Math.sin(theta), Math.cos(theta), flowZ * Math.sin(theta));
   /** Coloca una pieza plana sobre la rampa: `t` va de la cima (0) al agua (1) y `lift` la separa de la superficie. */
-  const onRamp = (geometry: BufferGeometry, t: number, lift: number, hex: number, list: Parts, sway = 0): void => {
-    geometry.translate(sway, 0, 0);
+  const placeOnRamp = (geometry: BufferGeometry, t: number, lift: number): BufferGeometry => {
     geometry.rotateX(theta);
     geometry.rotateY(flow);
     geometry.translate(
@@ -677,22 +751,11 @@ const lavaCliff = (d: Draw, x: number, z: number, radius: number, height: number
       height * (1 - t) + normal.y * lift,
       crestZ + (endZ - crestZ) * t + normal.z * lift
     );
-    list.push(painted(geometry, hex));
+    return geometry;
   };
   const width = radius * 0.78;
-  onRamp(new BoxGeometry(width, 0.5, length), 0.5, -0.25, d.tones[1], d.land);
-  // El río se ensancha hacia abajo y serpentea un poco: seis tramos, cada uno con tres franjas (rojo, naranja, amarillo).
-  const segments = 6;
-  const meander = d.rng() * 6;
-  for (let index = 0; index < segments; index += 1) {
-    const t = (index + 0.5) / segments;
-    const piece = length / segments + 0.05;
-    const share = 0.4 + 0.38 * t;
-    const sway = Math.sin(meander + t * 5) * width * 0.08;
-    onRamp(new BoxGeometry(width * share, 0.05, piece), t, 0.03, 0xd8360f, d.lamps, sway);
-    onRamp(new BoxGeometry(width * share * 0.62, 0.05, piece), t, 0.05, 0xff8a1f, d.lamps, sway);
-    onRamp(new BoxGeometry(width * share * 0.26, 0.05, piece), t, 0.07, 0xffd24a, d.lamps, sway);
-  }
+  d.land.push(painted(placeOnRamp(new BoxGeometry(width, 0.5, length), 0.5, -0.25), d.tones[1]));
+  d.lamps.push(placeOnRamp(lavaRibbon(width, length, d.rng() * 6), 0.5, 0.05));
   const crater = new CylinderGeometry(radius * 0.2, radius * 0.2, 0.05, 7);
   crater.translate(crestX, height + 0.03, crestZ);
   d.lamps.push(painted(crater, 0xff6a1a));
@@ -701,9 +764,7 @@ const lavaCliff = (d: Draw, x: number, z: number, radius: number, height: number
   d.lamps.push(painted(core, 0xffc13d));
 
   // Poza de lava al pie de la rampa.
-  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.5, 12), endX, 0.025, endZ), 0xd8360f));
-  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.36, 10), endX, 0.03, endZ), 0xff7a1a));
-  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.18, 8), endX, 0.035, endZ), 0xffc13d));
+  d.lamps.push(lavaPool(radius * 0.55, endX, 0.03, endZ));
   d.glows.push({ x: crestX, y: height + 0.4, z: crestZ, size: radius * 2.2, color: 0xff7a1a, opacity: 0.7, ground: false });
   d.glows.push({ x: (crestX + endX) / 2, y: height * 0.5 + 0.3, z: (crestZ + endZ) / 2, size: radius * 1.5, color: 0xff6a1a, opacity: 0.45, ground: false });
   d.glows.push({ x: endX, y: 0.03, z: endZ, size: radius * 3.6, color: 0xff6a1a, opacity: 0.8, ground: true });
