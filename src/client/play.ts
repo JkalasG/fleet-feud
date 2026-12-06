@@ -7,6 +7,7 @@ import { el, formatClock, formatTimeLeft, toast } from './dom.ts';
 import { langButton, tr } from './i18n.ts';
 import { hint, showRules } from './hints.ts';
 import { showLeaderboard } from './leaderboard.ts';
+import { showMapPicker } from './mapPicker.ts';
 import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
 import { emptyBoard, type BoardData } from './seaView.ts';
@@ -177,6 +178,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     toggle.addEventListener('click', async () => {
       await sea.setMode(sea.mode() === '3d' ? '2d' : '3d');
     });
+    // Cambiar el diseño del mapa solo tiene sentido en 3D.
+    const maps = el('button', 'mode-toggle secondary', '🗺️');
+    maps.setAttribute('aria-label', tr('Change map', 'Cambiar mapa'));
+    maps.addEventListener('click', () => showMapPicker(sea.theme(), (theme) => sea.setTheme(theme)));
     header.replaceChildren(el('div', 'scoreboard', score(left, 'left'), el('span', 'vs', 'VS'), score(right, 'right')));
     // En 2D el tablero deja sitio arriba para que los botones flotantes no lo tapen.
     stage.classList.toggle('flat', sea.mode() === '2d');
@@ -192,6 +197,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       ),
       el('span', 'spacer'),
       me && !me.alive ? el('span', 'pill', tr('🕵️ SPY', '🕵️ ESPÍA')) : '',
+      sea.mode() === '3d' ? maps : '',
       toggle,
       board,
       langButton(),

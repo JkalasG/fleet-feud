@@ -3,6 +3,8 @@
 const q = new URLSearchParams(location.search);
 localStorage.setItem('fleet-feud:mode', q.get('mode') ?? '3d');
 localStorage.setItem('fleet-feud:lang', q.get('lang') ?? 'en');
+// ?theme=archipelago|canyon|atoll|graveyard elige el mapa de fondo (también se cambia con el botón 🗺️).
+localStorage.setItem('fleet-feud:map', q.get('theme') ?? 'archipelago');
 for (const k of ['aim', 'mine', 'after-shot', 'spy']) localStorage.setItem(`fleet-feud:hint:${k}`, '1');
 
 const now = Date.now();

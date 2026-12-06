@@ -3,7 +3,7 @@
 import type { Cell } from '../shared/sea.ts';
 import { createBoard } from './board.ts';
 import { el } from './dom.ts';
-import type { BoardData, SeaEffect, SeaView } from './seaView.ts';
+import { SCENE_THEMES, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
 
 export type SeaMode = '2d' | '3d';
 
@@ -12,9 +12,12 @@ export type Sea = SeaView & {
   setMode: (mode: SeaMode) => Promise<void>;
   /** Avisa de cambios de modo (por ejemplo, cuando la calidad automática pasa a 2D). */
   onModeChange: (listener: (mode: SeaMode) => void) => void;
+  /** Diseño de mapa elegido por el jugador (se recuerda entre partidas). */
+  theme: () => SceneTheme;
 };
 
 const STORAGE_KEY = 'fleet-feud:mode';
+const THEME_KEY = 'fleet-feud:map';
 
 const hasWebGL = (): boolean => {
   try {
@@ -35,6 +38,23 @@ const savedMode = (): SeaMode => {
   }
 };
 
+const savedTheme = (): SceneTheme => {
+  try {
+    const value = localStorage.getItem(THEME_KEY);
+    return SCENE_THEMES.find((theme) => theme === value) ?? 'archipelago';
+  } catch {
+    return 'archipelago';
+  }
+};
+
+const rememberTheme = (theme: SceneTheme): void => {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Sin almacenamiento disponible: la elección solo dura la sesión.
+  }
+};
+
 const remember = (mode: SeaMode): void => {
   try {
     localStorage.setItem(STORAGE_KEY, mode);
@@ -47,6 +67,7 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
   const host = el('div', 'sea-host');
   let current: SeaView | null = null;
   let mode: SeaMode = '2d';
+  let theme = savedTheme();
   let last: BoardData | null = null;
   let listener: (mode: SeaMode) => void = () => undefined;
   let generation = 0;
@@ -73,7 +94,7 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
     try {
       const { createScene } = await import('./scene3d.ts');
       if (ticket !== generation) return;
-      mount(createScene({ onSelect, onLost: show2d }), '3d');
+      mount(createScene({ onSelect, theme, onLost: show2d }), '3d');
     } catch (error) {
       console.error('No se pudo iniciar la escena 3D', error);
       show2d();
@@ -105,6 +126,12 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
       current?.dispose();
     },
     mode: () => mode,
+    theme: () => theme,
+    setTheme: (next) => {
+      theme = next;
+      rememberTheme(next);
+      current?.setTheme(next);
+    },
     setMode: async (next) => {
       remember(next);
       if (next === '2d') {

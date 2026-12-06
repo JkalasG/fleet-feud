@@ -37,7 +37,7 @@ import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { createScenery, type Scenery } from './scenery.ts';
 import { buildShipGeometries } from './shipModel.ts';
-import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
+import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
 
 const TILT = (42 * Math.PI) / 180;
 const FOV = 50;
@@ -51,6 +51,8 @@ const MAP_SIZE = 96;
 
 type SceneOptions = {
   onSelect: (cell: Cell) => void;
+  /** Diseño del mapa con el que arranca. */
+  theme: SceneTheme;
   /** El navegador perdió el contexto WebGL (memoria o GPU): el llamador pasa al 2D sin guardar la preferencia. */
   onLost: () => void;
 };
@@ -59,7 +61,7 @@ type Anim = { update: (now: number) => boolean };
 
 const centerOf = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 0.5);
 
-export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
+export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOptions): SeaView => {
   const renderer = new WebGLRenderer({
     antialias: false,
     powerPreference: 'low-power',
@@ -91,6 +93,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
   const target = new Vector3(5, 0, 5);
   let distance = 14;
   let size = 10;
+  let theme = initialTheme;
 
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -195,8 +198,11 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     scene.add(water);
 
     // Océano abierto, islas, muelle con coordenadas, boyas, nubes y gaviotas.
-    scenery = createScenery(next);
+    scenery = createScenery(next, theme);
     scene.add(scenery.group);
+    // La bruma lejana y el fondo toman el color del mapa.
+    if (scene.fog instanceof Fog) scene.fog.color.set(scenery.haze);
+    renderer.setClearColor(scenery.haze);
 
     // Toda la cuadrícula es una sola geometría de líneas.
     const lines: number[] = [];
@@ -910,5 +916,14 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     renderer.forceContextLoss();
   };
 
-  return { element: wrap, draw, play, dispose };
+  // Cambiar de mapa reconstruye el mar y las capas, sin mover la cámara ni perder lo dibujado.
+  const setTheme = (next: SceneTheme): void => {
+    if (disposed || next === theme) return;
+    theme = next;
+    if (!data) return;
+    buildSea(size);
+    draw(data);
+  };
+
+  return { element: wrap, draw, play, setTheme, dispose };
 };

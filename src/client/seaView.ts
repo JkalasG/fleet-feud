@@ -4,6 +4,11 @@ import type { Side } from '../shared/victory.ts';
 
 export type Ally = Cell & { alive: boolean };
 
+/** Diseño del mapa de fondo del mar 3D. Lo elige el jugador (el 2D lo ignora). */
+export type SceneTheme = 'archipelago' | 'canyon' | 'atoll' | 'graveyard';
+
+export const SCENE_THEMES: SceneTheme[] = ['archipelago', 'canyon', 'atoll', 'graveyard'];
+
 export type BoardData = {
   size: number;
   /** Bando del jugador, para colorear a los aliados. */
@@ -41,6 +46,8 @@ export type SeaView = {
   draw: (data: BoardData) => void;
   /** Animación breve; se resuelve cuando termina. */
   play: (effect: SeaEffect) => Promise<void>;
+  /** Cambia el diseño del mapa de fondo (el tablero 2D no lo usa). */
+  setTheme: (theme: SceneTheme) => void;
   /** Libera listeners, bucles y memoria al cambiar de pantalla. */
   dispose: () => void;
 };

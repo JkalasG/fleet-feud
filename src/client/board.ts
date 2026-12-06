@@ -333,5 +333,5 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
     cancelAnimationFrame(frame);
   };
 
-  return { element: wrap, draw, play, dispose };
+  return { element: wrap, draw, play, setTheme: () => undefined, dispose };
 };
