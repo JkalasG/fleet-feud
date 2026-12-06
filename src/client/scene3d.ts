@@ -347,9 +347,10 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     requestLoop();
   };
 
-  let needFit = true;
+  // Mientras el jugador no toque la cámara, el encuadre se recalcula con cada cambio de tamaño de la pantalla.
+  let autoFit = true;
   const fitView = (): void => {
-    needFit = false;
+    autoFit = true;
     target.set(size / 2, 0, size / 2);
     // Distancia para que quepa todo el mar según el ancho disponible (aspecto de la pantalla).
     const half = Math.tan((camera.fov * Math.PI) / 360);
@@ -404,6 +405,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       const dx = next.x - previous.x;
       const dy = next.y - previous.y;
       moved += Math.abs(dx) + Math.abs(dy);
+      autoFit = false;
       const unit = (2 * distance * Math.tan((camera.fov * Math.PI) / 360)) / canvas.clientHeight;
       target.x -= dx * unit;
       target.z -= (dy * unit) / Math.sin(TILT);
@@ -415,6 +417,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       if (pinch > 0 && current > 0) distance *= pinch / current;
       pinch = current;
       moved = 99;
+      autoFit = false;
       placeCamera();
     }
   };
@@ -434,18 +437,23 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     const cell = { x: Math.floor(point.x), y: Math.floor(point.z) };
     if (cell.x < 0 || cell.y < 0 || cell.x >= size || cell.y >= size) return;
     const now = performance.now();
-    if (now - lastTap < 300) flyTo(cell.x + 0.5, cell.y + 0.5, 8, 450);
+    if (now - lastTap < 300) {
+      flyTo(cell.x + 0.5, cell.y + 0.5, 8, 450);
+      autoFit = false;
+    }
     lastTap = now;
     onSelect(cell);
   };
 
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
+    autoFit = false;
     distance *= Math.exp(event.deltaY * 0.001);
     placeCamera();
   };
 
   const onMinimap = (event: PointerEvent): void => {
+    autoFit = false;
     const rect = minimap.getBoundingClientRect();
     target.set(
       ((event.clientX - rect.left) / rect.width) * size,
@@ -474,10 +482,12 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
       'div',
       'sea-controls',
       control('＋', 'Zoom in', () => {
+        autoFit = false;
         distance *= 0.75;
         placeCamera();
       }),
       control('－', 'Zoom out', () => {
+        autoFit = false;
         distance /= 0.75;
         placeCamera();
       }),
@@ -591,7 +601,6 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     data = next;
     if (next.size !== size || !layers) {
       buildSea(next.size);
-      needFit = true;
       fitView();
     }
     if (!layers) return;
@@ -774,7 +783,7 @@ export const createScene = ({ onSelect, onLost }: SceneOptions): SeaView => {
     canvas.style.height = '100%';
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    if (needFit) fitView();
+    if (autoFit) fitView();
     else placeCamera();
   };
 
