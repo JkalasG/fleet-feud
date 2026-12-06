@@ -48,13 +48,18 @@ export type LandscapeInput = {
 
 export type Prop = { object: Object3D; update?: (now: number) => void };
 
+/**
+ * Punto de luz que brilla (fuego, lava, flores): la escena lo dibuja como un halo aditivo. Si `ground` es
+ * verdadero es un disco plano sobre el agua (para pozas); si no, un halo que mira siempre a la cámara.
+ */
+export type Glow = { x: number; y: number; z: number; size: number; color: number; opacity: number; ground: boolean };
+
 export type Landscape = {
   land: Parts;
   shallows: Parts;
   surf: Parts;
   lamps: Parts;
-  /** Resplandor anaranjado sobre el agua junto a la lava. */
-  heat: Parts;
+  glows: Glow[];
   props: Prop[];
   disposables: { dispose: () => void }[];
 };
@@ -68,6 +73,8 @@ export type ThemeLook = {
   sparkle: number;
   /** Agua poco profunda junto a las orillas: [color, opacidad]. */
   shallows: [number, number];
+  /** Si el agua poco profunda se desvanece hacia fuera (resplandor suave) en vez de acabar en un borde duro. */
+  softShore: boolean;
   /** Espuma o resplandor del borde de las orillas: [color, opacidad]. */
   surf: [number, number];
   /** Color (rojo, verde, azul) del halo que rodea el tablero. */
@@ -86,6 +93,7 @@ type LookBase = Omit<ThemeLook, 'stops' | 'haze' | 'sparkle'>;
 
 const BASE_LOOK: LookBase = {
   shallows: [0x7ff2e2, 0.5],
+  softShore: false,
   surf: [0xffffff, 0.6],
   halo: [235, 255, 250],
   board: { deep: 0x1fa6b8, shallow: 0x62e6d2, grid: 0xe6fffa, gridOpacity: 0.3 },
@@ -100,14 +108,15 @@ export const themeLook = (theme: SceneTheme, half: number, far: number): ThemeLo
     case 'lava':
       return {
         ...BASE_LOOK,
-        stops: [[0, '#177f92'], [half + 3, '#126f8a'], [half + 12, '#0c5578'], [half + 30, '#083d62'], [far, '#052a48']],
+        stops: [[0, '#178394'], [half + 3, '#137a8d'], [half + 12, '#0d6a82'], [half + 30, '#094f6c'], [far, '#06344c']],
         haze: 0x0b3f5e,
         sparkle: 0.3,
-        shallows: [0x2fbfd0, 0.17],
-        surf: [0x8ff6ff, 0.8],
+        shallows: [0x35d0dc, 0.5],
+        softShore: true,
+        surf: [0x8ff6ff, 0.85],
         halo: [90, 235, 250],
-        board: { deep: 0x167f92, shallow: 0x1f98a6, grid: 0x7ff0ea, gridOpacity: 0.45 },
-        light: { sky: 0xb9dcec, ground: 0x173f5c, sun: 0xffd9b0, hemisphere: 1.35, sunPower: 1.25 },
+        board: { deep: 0x1a8f9e, shallow: 0x2bafb8, grid: 0xb4fff4, gridOpacity: 0.72 },
+        light: { sky: 0xb4d3e4, ground: 0x2b2432, sun: 0xffe3c4, hemisphere: 1.2, sunPower: 1.7 },
         frame: 'stone',
         sky: false,
       };
@@ -149,13 +158,23 @@ const GRASS_DARK = 0x3f9d57;
 /** Tonos de roca (oscuro, medio, claro): arenisca en los mapas de día y basalto en el de lava. */
 type Tones = [number, number, number];
 const SANDSTONE: Tones = [0x9c866a, 0xb89d76, 0xcdb48c];
-const BASALT: Tones = [0x2c2833, 0x3d3846, 0x544e5e];
+const BASALT: Tones = [0x43363f, 0x5f4a55, 0x80666d];
 
-const STONE_RUIN = 0x8d857a;
-const STONE_RUIN_DARK = 0x6a645c;
-const MOSS = 0x56804a;
+const STONE_RUIN = 0x9a9186;
+const STONE_RUIN_DARK = 0x716a62;
+const MOSS = 0x5f8a4e;
 
-type Draw = { land: Parts; shallows: Parts; surf: Parts; lamps: Parts; heat: Parts; tones: Tones; rng: () => number };
+type Draw = {
+  land: Parts;
+  shallows: Parts;
+  surf: Parts;
+  lamps: Parts;
+  glows: Glow[];
+  tones: Tones;
+  /** Orillas con un borde luminoso fino (mapa de lava) en vez de un anillo ancho de espuma. */
+  thin: boolean;
+  rng: () => number;
+};
 
 const flatten = (geometry: BufferGeometry, x: number, y: number, z: number): BufferGeometry => {
   geometry.rotateX(-Math.PI / 2);
@@ -214,7 +233,7 @@ const rock = (d: Draw, x: number, y: number, z: number, radius: number, hex?: nu
 /** Agua poco profunda turquesa alrededor de una orilla, con un anillo de espuma. */
 const lagoon = (d: Draw, x: number, z: number, radius: number): void => {
   d.shallows.push(flatten(new CircleGeometry(radius * 1.9, 24), x, -0.06, z));
-  d.surf.push(flatten(new RingGeometry(radius * 1.12, radius * 1.4, 24), x, -0.05, z));
+  d.surf.push(flatten(new RingGeometry(radius * 1.12, radius * (d.thin ? 1.22 : 1.4), 24), x, -0.05, z));
 };
 
 /** Peñasco de tres tramos (oscuro, medio, claro) con una capa de hierba arriba. Devuelve la altura de la cima. */
@@ -593,80 +612,105 @@ const shore = (d: Draw, x: number, z: number, radiusX: number, radiusZ: number, 
     return geometry;
   };
   d.shallows.push(lay(new CircleGeometry(1.1, 20), -0.06));
-  d.surf.push(lay(new RingGeometry(0.88, 1.04, 20), -0.05));
+  d.surf.push(lay(new RingGeometry(0.96, 1.04, 20), -0.05));
 };
 
 /**
- * Volcán en terrazas de basalto con dos ríos de lava que bajan hasta una poza en el agua.
- * `facing` es el ángulo (como `atan2(dx, dz)`) hacia el tablero: por ese lado no se ponen peñascos.
+ * Masa de roca de basalto (varias columnas inclinadas, la más alta al fondo) de cuya cima baja un río
+ * de lava ancho por una rampa hasta una poza en el agua. `flow` es el ángulo hacia el que corre la
+ * lava (como `atan2(dx, dz)`). Devuelve el punto de la cima, de donde salen las brasas.
  */
-const volcano = (d: Draw, x: number, z: number, radius: number, height: number, facing: number): void => {
-  const spin = d.rng() * 3;
-  const tiers: [number, number, number, number][] = [
-    [1, 0.72, 0.36, d.tones[0]],
-    [0.76, 0.5, 0.33, d.tones[1]],
-    [0.52, 0.3, 0.31, d.tones[2]],
+const lavaCliff = (d: Draw, x: number, z: number, radius: number, height: number, flow: number): [number, number] => {
+  const flowX = Math.sin(flow);
+  const flowZ = Math.cos(flow);
+  // [ángulo respecto al lado contrario al río, distancia (× radio), radio (× radio), altura (× altura)]
+  const pieces: [number, number, number, number][] = [
+    [0, 0.12, 0.52, 1],
+    [0.95, 0.62, 0.42, 0.74],
+    [-0.9, 0.64, 0.44, 0.66],
+    [2.15, 0.72, 0.34, 0.5],
+    [-2.2, 0.74, 0.36, 0.44],
+    [0.35, 1.05, 0.3, 0.34],
+    [-0.45, 1.02, 0.32, 0.3],
   ];
-  const first = Math.floor(d.rng() * 6);
-  const second = (first + 2 + Math.floor(d.rng() * 3)) % 6;
-  let top = 0;
-  tiers.forEach(([bottom, narrow, share, hex], index) => {
-    const tier = height * share;
-    const base = index === 0 ? -0.4 : top;
-    const length = index === 0 ? tier + 0.4 : tier;
-    const bottomRadius = radius * bottom;
-    const topRadius = radius * narrow;
-    const cx = x + (d.rng() - 0.5) * radius * 0.08;
-    const cz = z + (d.rng() - 0.5) * radius * 0.08;
-    const body = new CylinderGeometry(topRadius, bottomRadius, length, 6);
-    body.rotateY(spin);
-    body.translate(cx, base + length / 2, cz);
-    d.land.push(painted(body, hex));
-    // Las franjas de lava se apoyan sobre dos caras del tramo, inclinadas como la pared.
-    const slope = Math.atan((bottomRadius - topRadius) / length);
-    const from = Math.max(base, 0);
-    const to = base + length;
-    const middle = (from + to) / 2;
-    const radiusHere = bottomRadius + ((topRadius - bottomRadius) * (middle - base)) / length;
-    for (const facet of [first, second]) {
-      const angle = spin + Math.PI / 6 + (facet * Math.PI) / 3;
-      const reach = radiusHere * Math.cos(Math.PI / 6) + 0.03;
-      const strip = (width: number, thickness: number, color: number): void => {
-        const lava = new BoxGeometry(width, (to - from) / Math.cos(slope), thickness);
-        lava.rotateX(-slope);
-        lava.rotateY(angle);
-        lava.translate(cx + Math.sin(angle) * reach, middle, cz + Math.cos(angle) * reach);
-        d.lamps.push(painted(lava, color));
-      };
-      strip(radiusHere * 0.5, 0.04, 0xd8360f);
-      strip(radiusHere * 0.24, 0.08, 0xffa51f);
-    }
-    top = to;
+  pieces.forEach(([relative, distance, share, tall], index) => {
+    const angle = flow + Math.PI + relative;
+    const baseRadius = radius * share;
+    const total = height * tall + 0.4;
+    const bodyHeight = total * 0.74;
+    const capHeight = total - bodyHeight;
+    const sides = index % 2 === 0 ? 6 : 7;
+    const body = new CylinderGeometry(baseRadius * 0.7, baseRadius, bodyHeight, sides);
+    body.translate(0, bodyHeight / 2, 0);
+    const cap = new CylinderGeometry(baseRadius * 0.5, baseRadius * 0.7, capHeight, sides);
+    cap.translate(0, bodyHeight + capHeight / 2, 0);
+    const spin = d.rng() * 3;
+    const leanX = index === 0 ? 0 : (d.rng() - 0.5) * 0.16;
+    const leanZ = index === 0 ? 0 : (d.rng() - 0.5) * 0.16;
+    const place = (geometry: BufferGeometry, hex: number): void => {
+      geometry.rotateY(spin);
+      geometry.rotateX(leanX);
+      geometry.rotateZ(leanZ);
+      geometry.translate(x + Math.sin(angle) * distance * radius, -0.4, z + Math.cos(angle) * distance * radius);
+      d.land.push(painted(geometry, hex));
+    };
+    place(body, index % 2 === 0 ? d.tones[0] : d.tones[1]);
+    place(cap, d.tones[2]);
   });
-  const crater = new CylinderGeometry(radius * 0.26, radius * 0.26, 0.05, 6);
-  crater.rotateY(spin);
-  crater.translate(x, top + 0.03, z);
-  d.lamps.push(painted(crater, 0xff6a1a));
-  const core = new ConeGeometry(radius * 0.12, radius * 0.3, 6);
-  core.translate(x, top + 0.05 + radius * 0.15, z);
-  d.lamps.push(painted(core, 0xffc13d));
-  // Poza de lava al pie del primer río, con su resplandor sobre el agua.
-  const poolAngle = spin + Math.PI / 6 + (first * Math.PI) / 3;
-  const poolX = x + Math.sin(poolAngle) * radius * 0.98;
-  const poolZ = z + Math.cos(poolAngle) * radius * 0.98;
-  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.26, 9), poolX, 0.03, poolZ), 0xff7a1a));
-  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.13, 7), poolX, 0.035, poolZ), 0xffc13d));
-  d.heat.push(flatten(new CircleGeometry(radius * 0.55, 14), poolX, -0.05, poolZ));
-  d.shallows.push(flatten(new CircleGeometry(radius * 1.45, 20), x, -0.06, z));
-  d.surf.push(flatten(new RingGeometry(radius * 1.04, radius * 1.3, 20), x, -0.05, z));
-  // Peñascos de basalto al pie, para romper la silueta (menos por el lado del tablero).
-  for (let i = 0; i < 5; i += 1) {
-    const angle = (i / 5) * Math.PI * 2 + d.rng() * 0.6;
-    const away = Math.abs(Math.atan2(Math.sin(angle - facing), Math.cos(angle - facing)));
-    if (away < 1.15) continue;
-    const reach = radius * (0.86 + d.rng() * 0.2);
-    cliffRock(d, x + Math.sin(angle) * reach, z + Math.cos(angle) * reach, radius * (0.26 + d.rng() * 0.14), height * (0.22 + d.rng() * 0.3), false);
+
+  // Cráter en la cima de la columna más alta y rampa de roca por donde baja la lava.
+  const crestX = x - flowX * 0.12 * radius;
+  const crestZ = z - flowZ * 0.12 * radius;
+  const endX = x + flowX * 1.45 * radius;
+  const endZ = z + flowZ * 1.45 * radius;
+  const run = Math.hypot(endX - crestX, endZ - crestZ);
+  const theta = Math.atan2(height, run);
+  const length = Math.hypot(run, height);
+  const normal = new Vector3(flowX * Math.sin(theta), Math.cos(theta), flowZ * Math.sin(theta));
+  /** Coloca una pieza plana sobre la rampa: `t` va de la cima (0) al agua (1) y `lift` la separa de la superficie. */
+  const onRamp = (geometry: BufferGeometry, t: number, lift: number, hex: number, list: Parts, sway = 0): void => {
+    geometry.translate(sway, 0, 0);
+    geometry.rotateX(theta);
+    geometry.rotateY(flow);
+    geometry.translate(
+      crestX + (endX - crestX) * t + normal.x * lift,
+      height * (1 - t) + normal.y * lift,
+      crestZ + (endZ - crestZ) * t + normal.z * lift
+    );
+    list.push(painted(geometry, hex));
+  };
+  const width = radius * 0.78;
+  onRamp(new BoxGeometry(width, 0.5, length), 0.5, -0.25, d.tones[1], d.land);
+  // El río se ensancha hacia abajo y serpentea un poco: seis tramos, cada uno con tres franjas (rojo, naranja, amarillo).
+  const segments = 6;
+  const meander = d.rng() * 6;
+  for (let index = 0; index < segments; index += 1) {
+    const t = (index + 0.5) / segments;
+    const piece = length / segments + 0.05;
+    const share = 0.4 + 0.38 * t;
+    const sway = Math.sin(meander + t * 5) * width * 0.08;
+    onRamp(new BoxGeometry(width * share, 0.05, piece), t, 0.03, 0xd8360f, d.lamps, sway);
+    onRamp(new BoxGeometry(width * share * 0.62, 0.05, piece), t, 0.05, 0xff8a1f, d.lamps, sway);
+    onRamp(new BoxGeometry(width * share * 0.26, 0.05, piece), t, 0.07, 0xffd24a, d.lamps, sway);
   }
+  const crater = new CylinderGeometry(radius * 0.2, radius * 0.2, 0.05, 7);
+  crater.translate(crestX, height + 0.03, crestZ);
+  d.lamps.push(painted(crater, 0xff6a1a));
+  const core = new ConeGeometry(radius * 0.09, radius * 0.24, 6);
+  core.translate(crestX, height + 0.05 + radius * 0.12, crestZ);
+  d.lamps.push(painted(core, 0xffc13d));
+
+  // Poza de lava al pie de la rampa.
+  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.5, 12), endX, 0.025, endZ), 0xd8360f));
+  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.36, 10), endX, 0.03, endZ), 0xff7a1a));
+  d.lamps.push(painted(flatten(new CircleGeometry(radius * 0.18, 8), endX, 0.035, endZ), 0xffc13d));
+  d.glows.push({ x: crestX, y: height + 0.4, z: crestZ, size: radius * 2.2, color: 0xff7a1a, opacity: 0.7, ground: false });
+  d.glows.push({ x: (crestX + endX) / 2, y: height * 0.5 + 0.3, z: (crestZ + endZ) / 2, size: radius * 1.5, color: 0xff6a1a, opacity: 0.45, ground: false });
+  d.glows.push({ x: endX, y: 0.03, z: endZ, size: radius * 3.6, color: 0xff6a1a, opacity: 0.8, ground: true });
+
+  d.shallows.push(flatten(new CircleGeometry(radius * 1.6, 22), x, -0.06, z));
+  d.surf.push(flatten(new RingGeometry(radius * 1.14, radius * 1.21, 22), x, -0.05, z));
+  return [crestX, crestZ];
 };
 
 /** Pieza de ruina con su posición local (`lx`, `ly`, `lz`) dentro de un conjunto girado y escalado. */
@@ -758,7 +802,9 @@ const torchRock = (d: Draw, x: number, z: number): void => {
   const heart = new ConeGeometry(0.09, 0.3, 6);
   heart.translate(x, 0.84, z);
   d.lamps.push(painted(heart, 0xffd54a));
-  d.surf.push(flatten(new RingGeometry(0.7, 0.95, 12), x, -0.05, z));
+  d.glows.push({ x, y: 1, z, size: 1.9, color: 0xff8a2a, opacity: 0.7, ground: false });
+  d.glows.push({ x, y: 0.03, z, size: 3.2, color: 0xff8a2a, opacity: 0.4, ground: true });
+  d.surf.push(flatten(new RingGeometry(0.8, 0.9, 12), x, -0.05, z));
 };
 
 /** Flor luminosa sobre una hoja flotante. */
@@ -773,6 +819,7 @@ const bloom = (d: Draw, x: number, z: number): void => {
     bud.translate(x, -0.03, z);
     d.lamps.push(painted(bud, hex));
   });
+  d.glows.push({ x, y: 0.03, z, size: 1.8, color: 0x7fe0ff, opacity: 0.55, ground: true });
 };
 
 /** Volcán lejano: silueta oscura con el cráter encendido (la bruma lo funde con el fondo). */
@@ -786,6 +833,7 @@ const farVolcano = (d: Draw, x: number, z: number, radius: number, height: numbe
   const glow = new ConeGeometry(radius * 0.12, radius * 0.45, 7);
   glow.translate(x, height + radius * 0.2, z);
   d.lamps.push(painted(glow, 0xffa21f));
+  d.glows.push({ x, y: height + radius * 0.2, z, size: radius * 2.2, color: 0xff7a1a, opacity: 0.7, ground: false });
 };
 
 /** Brasas que suben flotando desde las cimas de los volcanes. */
@@ -847,23 +895,23 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
   const axis = (v: number): number => (v < 0 ? v * spread : v > 12 ? size + (v - 12) * spread : (v * size) / 12);
   const at = (rx: number, rz: number): [number, number] => [axis(rx), axis(rz)];
 
-  // Volcanes en tres esquinas (en la cuarta, hacia nosotros, hay una isla con ruinas).
+  // Tres masas de roca con su río de lava en las esquinas (en la cuarta, hacia nosotros, hay una isla con ruinas).
   const emitters: [number, number, number][] = [];
-  const masses: [number, number, number, number][] = [
-    [-3.3, -3.9, 3.5, 4.8],
-    [15.5, -3.7, 3.6, 5.2],
-    [16, 14, 3, 3.2],
+  const masses: [number, number, number, number, number][] = [
+    [-5, -5.2, 3.3, 3.7, 0],
+    [17, -5.2, 3.4, 4, 0],
+    [16.2, 13.4, 2.8, 3, -0.6],
   ];
-  for (const [rx, rz, radius, height] of masses) {
+  for (const [rx, rz, radius, height, flow] of masses) {
     const [x, z] = at(rx, rz);
-    volcano(d, x, z, radius * grow, height * grow, Math.atan2(input.centerX - x, input.centerZ - z));
-    emitters.push([x, z, height * grow]);
+    const [crestX, crestZ] = lavaCliff(d, x, z, radius * grow, height * grow, flow);
+    emitters.push([crestX, crestZ, height * grow]);
   }
 
   // Ruinas: columnas al norte y al oeste, arcos al nordeste, columnas sueltas y un arco al este.
   const [northX, northZ] = at(1, -4.4);
   colonnade(d, northX, northZ, 0.08, 4, grow);
-  const [westX, westZ] = at(-5.2, 2.4);
+  const [westX, westZ] = at(-5.6, 3.6);
   colonnade(d, westX, westZ, Math.PI / 2 + 0.1, 4, grow);
   const arches: [number, number, number][] = [
     [7.6, -4.5, 0.05],
@@ -873,18 +921,18 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
     const [x, z] = at(rx, rz);
     arch(d, x, z, yaw, grow * 0.85);
   }
-  const [stripX, stripZ] = at(-2.4, 9.6);
+  const [stripX, stripZ] = at(-3.2, 9.6);
   colonnade(d, stripX, stripZ, 1.25, 3, grow * 0.8);
-  const [eastArchX, eastArchZ] = at(14.4, 8.8);
+  const [eastArchX, eastArchZ] = at(14.8, 8.8);
   arch(d, eastArchX, eastArchZ, 0.5, grow * 0.7);
   rock(d, eastArchX + 1.4, -0.1, eastArchZ + 0.5, 0.5, d.tones[2]);
 
   // Islas con palmeras; la del sur y la del suroeste (con ruinas) llevan montículo de basalto.
   const islands: [number, number, number, number, boolean][] = [
     [5.4, -4.2, 1.3, 3, false],
-    [-2, 3.6, 1.2, 3, false],
-    [14, 3.6, 1.5, 3, false],
-    [10.4, 15.4, 2, 2, true],
+    [-2.7, 3.4, 1.2, 3, false],
+    [14.9, 3.6, 1.5, 3, false],
+    [8.6, 15.8, 2, 2, true],
   ];
   for (const [rx, rz, radius, palms, mound] of islands) {
     const [x, z] = at(rx, rz);
@@ -905,7 +953,7 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
     const [x, z] = at(rx, rz);
     torchRock(d, x, z);
   }
-  const blooms: [number, number][] = [[8.4, -2.4], [13.6, 1.2], [-1.6, 13.8], [-2.2, -1.9]];
+  const blooms: [number, number][] = [[8.4, -2.4], [14.2, 1], [-1.8, 14], [-2.6, -2]];
   for (const [rx, rz] of blooms) {
     const [x, z] = at(rx, rz);
     bloom(d, x, z);
@@ -916,7 +964,7 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
     const [x, z] = polarOf(input, d.rng() * 360, corner + 1.5 + d.rng() * 5 * spread);
     const radius = 0.25 + d.rng() * 0.3;
     rock(d, x, -0.1, z, radius, d.rng() > 0.5 ? d.tones[1] : d.tones[2]);
-    d.surf.push(flatten(new RingGeometry(radius * 1.2, radius * 1.9, 14), x, -0.05, z));
+    d.surf.push(flatten(new RingGeometry(radius * 1.25, radius * 1.45, 14), x, -0.05, z));
   }
 
   // Volcanes lejanos al norte.
@@ -933,14 +981,15 @@ const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: {
 };
 
 export const buildLandscape = (theme: SceneTheme, input: LandscapeInput): Landscape => {
-  const result: Landscape = { land: [], shallows: [], surf: [], lamps: [], heat: [], props: [], disposables: [] };
+  const result: Landscape = { land: [], shallows: [], surf: [], lamps: [], glows: [], props: [], disposables: [] };
   const d: Draw = {
     land: result.land,
     shallows: result.shallows,
     surf: result.surf,
     lamps: result.lamps,
-    heat: result.heat,
+    glows: result.glows,
     tones: theme === 'lava' ? BASALT : SANDSTONE,
+    thin: theme === 'lava',
     rng: input.rng,
   };
   if (theme === 'lava') lavaWorld(d, input, result.props, result.disposables);

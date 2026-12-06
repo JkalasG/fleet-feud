@@ -2,6 +2,7 @@
 // coordenadas, boyas, nubes y gaviotas. Lo estático va en muy pocas geometrías fusionadas; solo se
 // mueven nubes, gaviotas, boyas y el brillo del agua (y solo con calidad completa).
 import {
+  AdditiveBlending,
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
@@ -25,11 +26,14 @@ import {
   PlaneGeometry,
   RepeatWrapping,
   SphereGeometry,
+  Sprite,
+  SpriteMaterial,
   SRGBColorSpace,
+  type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
-import { buildLandscape, themeLook, type ThemeLook } from './landscapes.ts';
+import { buildLandscape, themeLook, type Glow, type ThemeLook } from './landscapes.ts';
 import { painted } from './paint.ts';
 import type { SceneTheme } from './seaView.ts';
 
@@ -51,10 +55,11 @@ type Parts = BufferGeometry[];
 const WOOD_DARK = 0x7b4a2a;
 const WOOD_POST = 0x5f3920;
 const WOOD_TOP = 0xd7ad74;
-const STONE_A = 0x8d857a;
-const STONE_B = 0x7a736a;
-const STONE_BASE = 0x57524b;
-const STONE_CORNER = 0x6a645c;
+const STONE_LOW = 0x62564f;
+const STONE_A = 0x9b8c80;
+const STONE_B = 0x8a7b70;
+const STONE_TOP = 0xb4a597;
+const STONE_CORNER = 0x75675f;
 
 /** Generador pseudoaleatorio con semilla: el paisaje es idéntico en cada partida. */
 const seeded = (seed: number): (() => number) => {
@@ -98,10 +103,11 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
 
   const solid = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true }));
   const glowing = track(new MeshBasicMaterial({ color: 0xffffff, vertexColors: true }));
-  const translucent = (color: number, opacity: number): MeshBasicMaterial =>
+  const translucent = (color: number, opacity: number, map: Texture | null = null): MeshBasicMaterial =>
     track(
       new MeshBasicMaterial({
         color,
+        map,
         transparent: true,
         opacity,
         depthWrite: false,
@@ -114,6 +120,65 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(x, y, z);
     return geometry;
+  };
+
+  // Brillos: halos de luz que se suman al fondo (fuego, lava, flores). Comparten una textura y un material por color.
+  const glowCanvas = makeCanvas(128, 128);
+  if (glowCanvas) {
+    const radial = glowCanvas.createRadialGradient(64, 64, 0, 64, 64, 64);
+    radial.addColorStop(0, 'rgba(255,255,255,1)');
+    radial.addColorStop(0.3, 'rgba(255,255,255,0.45)');
+    radial.addColorStop(1, 'rgba(255,255,255,0)');
+    glowCanvas.fillStyle = radial;
+    glowCanvas.fillRect(0, 0, 128, 128);
+  }
+  const glowTexture = track(new CanvasTexture(glowCanvas?.canvas ?? document.createElement('canvas')));
+  glowTexture.colorSpace = SRGBColorSpace;
+  const spriteGlows = new Map<string, SpriteMaterial>();
+  const flatGlows = new Map<string, MeshBasicMaterial>();
+  const addGlow = (glow: Glow): Object3D => {
+    const key = `${glow.color}:${glow.opacity}`;
+    if (glow.ground) {
+      // Disco plano sobre el agua (pozas de lava, bases de antorchas): no se corta contra la superficie.
+      let flat = flatGlows.get(key);
+      if (!flat) {
+        flat = track(
+          new MeshBasicMaterial({
+            map: glowTexture,
+            color: glow.color,
+            transparent: true,
+            opacity: glow.opacity,
+            depthWrite: false,
+            blending: AdditiveBlending,
+          })
+        );
+        flatGlows.set(key, flat);
+      }
+      const disc = new Mesh(track(flatten(new PlaneGeometry(glow.size, glow.size), 0, 0, 0)), flat);
+      disc.position.set(glow.x, glow.y, glow.z);
+      group.add(disc);
+      return disc;
+    }
+    let material = spriteGlows.get(key);
+    if (!material) {
+      material = track(
+        new SpriteMaterial({
+          map: glowTexture,
+          color: glow.color,
+          transparent: true,
+          opacity: glow.opacity,
+          depthWrite: false,
+          blending: AdditiveBlending,
+        })
+      );
+      spriteGlows.set(key, material);
+    }
+    const sprite = new Sprite(material);
+    // Se sube lo justo para que su mitad inferior no quede bajo el agua (el agua la recortaría con una línea recta).
+    sprite.position.set(glow.x, Math.max(glow.y, glow.size / 2 + 0.02), glow.z);
+    sprite.scale.set(glow.size, glow.size, 1);
+    group.add(sprite);
+    return sprite;
   };
 
   // ---- Océano: degradado radial (turquesa junto al tablero, azul profundo lejos) y brillo que se desplaza ----
@@ -180,7 +245,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
 
   // ---- Halo alrededor del marco (espuma blanca de día, resplandor turquesa en el mapa de lava) ----
   const stone = look.frame === 'stone';
-  const frame = stone ? 0.8 : 0.5;
+  const frame = stone ? 1 : 0.5;
   const pad = frame + 1.2;
   const [haloRed, haloGreen, haloBlue] = look.halo;
   const haloSide = size + pad * 2;
@@ -224,30 +289,36 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     [size + corner, size + corner],
   ];
   if (stone) {
-    // Un bloque por casilla (para que cada letra y número tenga su piedra), sobre un zócalo continuo.
-    const block = (width: number, depth: number, x: number, z: number): void => {
-      const geometry = new BoxGeometry(width, 0.3, depth);
-      geometry.rotateY((rng() - 0.5) * 0.06);
-      geometry.translate(x, 0.05, z);
-      frameParts.push(painted(geometry, rng() > 0.5 ? STONE_A : STONE_B));
+    // Una piedra por casilla del borde (cada letra y número tiene la suya), en tres capas: una losa baja y
+    // oscura, un bloque y una placa clara arriba. Cada una va un poco girada y desplazada, como tallada a mano.
+    const stack = (alongX: boolean, x: number, z: number): void => {
+      const yaw = (rng() - 0.5) * 0.05;
+      const shift = (rng() - 0.5) * 0.05;
+      const layer = (length: number, height: number, thickness: number, y: number, hex: number): void => {
+        const geometry = alongX ? new BoxGeometry(length, height, thickness) : new BoxGeometry(thickness, height, length);
+        geometry.rotateY(yaw);
+        geometry.translate(x + (alongX ? 0 : shift), y, z + (alongX ? shift : 0));
+        frameParts.push(painted(geometry, hex));
+      };
+      layer(0.98, 0.22, frame * 0.98, 0, STONE_LOW);
+      layer(0.9, 0.26, frame * 0.9, 0.24, rng() > 0.5 ? STONE_A : STONE_B);
+      layer(0.8, 0.05, frame * 0.78, 0.395, STONE_TOP);
     };
     for (let i = 0; i < size; i += 1) {
-      block(0.9, frame * 0.92, i + 0.5, -frame / 2);
-      block(0.9, frame * 0.92, i + 0.5, size + frame / 2);
-      block(frame * 0.92, 0.9, -frame / 2, i + 0.5);
-      block(frame * 0.92, 0.9, size + frame / 2, i + 0.5);
+      stack(true, i + 0.5, -frame / 2);
+      stack(true, i + 0.5, size + frame / 2);
+      stack(false, -frame / 2, i + 0.5);
+      stack(false, size + frame / 2, i + 0.5);
     }
-    for (const side of [-1, 1]) {
-      box(size + frame * 2, 0.14, frame * 1.08, centerX, -0.02, side < 0 ? -frame / 2 : size + frame / 2, STONE_BASE);
-      box(frame * 1.08, 0.14, size, side < 0 ? -frame / 2 : size + frame / 2, -0.02, centerZ, STONE_BASE);
-    }
-    // En cada esquina, un bloque más alto con un brasero de troncos cruzados.
+    // En cada esquina, un pedestal más alto con un brasero de troncos cruzados.
     for (const [cx, cz] of corners) {
-      box(frame * 1.2, 0.34, frame * 1.2, cx, 0.08, cz, STONE_CORNER);
+      box(frame * 0.98, 0.3, frame * 0.98, cx, 0.04, cz, STONE_LOW);
+      box(frame * 0.88, 0.3, frame * 0.88, cx, 0.34, cz, STONE_CORNER);
+      box(frame * 0.76, 0.05, frame * 0.76, cx, 0.515, cz, STONE_TOP);
       for (const yaw of [Math.PI / 4, -Math.PI / 4]) {
-        const log = new BoxGeometry(0.5, 0.09, 0.11);
+        const log = new BoxGeometry(0.58, 0.1, 0.12);
         log.rotateY(yaw);
-        log.translate(cx, 0.3, cz);
+        log.translate(cx, 0.6, cz);
         frameParts.push(painted(log, 0x4a2f1f));
       }
     }
@@ -259,7 +330,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
       return [size + out, along];
     };
     for (let i = 0; i < size * 2; i += 1) {
-      const [x, z] = outside(i % 4, rng() * size, frame + 0.05 + rng() * 0.45);
+      const [x, z] = outside(i % 4, rng() * size, frame + 0.3 + rng() * 0.45);
       const chunk = new DodecahedronGeometry(0.1 + rng() * 0.14, 0);
       chunk.scale(1, 0.6, 1);
       chunk.rotateY(rng() * 6);
@@ -294,25 +365,49 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
 
   // Las llamas de los braseros parpadean (cada una es una malla aparte para poder animarla).
   if (stone) {
-    const outerGeometry = track(new ConeGeometry(0.15, 0.46, 7));
-    outerGeometry.translate(0, 0.23, 0);
-    const innerGeometry = track(new ConeGeometry(0.08, 0.29, 6));
-    innerGeometry.translate(0, 0.145, 0);
+    const outerGeometry = track(new ConeGeometry(0.17, 0.52, 7));
+    outerGeometry.translate(0, 0.26, 0);
+    const innerGeometry = track(new ConeGeometry(0.09, 0.33, 6));
+    innerGeometry.translate(0, 0.165, 0);
     const outerMaterial = track(new MeshBasicMaterial({ color: 0xff7a1a }));
     const innerMaterial = track(new MeshBasicMaterial({ color: 0xffd54a }));
     corners.forEach(([cx, cz], index) => {
       const outer = new Mesh(outerGeometry, outerMaterial);
       const inner = new Mesh(innerGeometry, innerMaterial);
-      outer.position.set(cx, 0.34, cz);
-      inner.position.set(cx, 0.34, cz);
+      outer.position.set(cx, 0.6, cz);
+      inner.position.set(cx, 0.6, cz);
       group.add(outer, inner);
+      const halo = addGlow({ x: cx, y: 1.1, z: cz, size: 2.2, color: 0xff8a2a, opacity: 0.85, ground: false });
+      addGlow({ x: cx, y: 0.03, z: cz, size: 4, color: 0xff8a2a, opacity: 0.45, ground: true });
       updaters.push((now) => {
         const flicker = 1 + Math.sin(now / 95 + index * 1.9) * 0.16 + Math.sin(now / 53 + index) * 0.08;
         const narrow = 1 - (flicker - 1) * 0.4;
         outer.scale.set(narrow, flicker, narrow);
         inner.scale.set(narrow, flicker * 1.1, narrow);
+        const pulse = 2.2 * (0.94 + (flicker - 1) * 0.6);
+        halo.scale.set(pulse, pulse, 1);
       });
     });
+
+    // El borde del tablero queda bien marcado: una línea clara por dentro y un resplandor turquesa por fuera.
+    const rim = 0.2;
+    const outerRim: Parts = [];
+    const edgeLine: Parts = [];
+    const outside = frame + rim / 2;
+    const reach = size + frame * 2;
+    outerRim.push(flatten(new PlaneGeometry(reach + rim * 2, rim), centerX, 0, -outside));
+    outerRim.push(flatten(new PlaneGeometry(reach + rim * 2, rim), centerX, 0, size + outside));
+    outerRim.push(flatten(new PlaneGeometry(rim, reach), -outside, 0, centerZ));
+    outerRim.push(flatten(new PlaneGeometry(rim, reach), size + outside, 0, centerZ));
+    const line = 0.08;
+    edgeLine.push(flatten(new PlaneGeometry(size, line), centerX, 0, line / 2));
+    edgeLine.push(flatten(new PlaneGeometry(size, line), centerX, 0, size - line / 2));
+    edgeLine.push(flatten(new PlaneGeometry(line, size), line / 2, 0, centerZ));
+    edgeLine.push(flatten(new PlaneGeometry(line, size), size - line / 2, 0, centerZ));
+    const outerRimMerged = mergeGeometries(outerRim);
+    if (outerRimMerged) add(outerRimMerged, translucent(0x7ff6ff, 0.95), 0.015);
+    const edgeLineMerged = mergeGeometries(edgeLine);
+    if (edgeLineMerged) add(edgeLineMerged, translucent(0xd2fff9, 0.9), 0.045);
   }
 
   // Letras (columnas) y números (filas) sobre el marco, con un atlas de texto.
@@ -321,27 +416,28 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   for (let i = 0; i < size; i += 1) labels.push(String(i + 1));
   const columns = 8;
   const rows = Math.ceil(labels.length / columns);
-  const atlas = makeCanvas(columns * 64, rows * 64);
+  const cell = 96;
+  const atlas = makeCanvas(columns * cell, rows * cell);
   if (atlas) {
-    atlas.font = "bold 40px Georgia, 'Times New Roman', serif";
+    atlas.font = `bold ${Math.round(cell * 0.62)}px Georgia, 'Times New Roman', serif`;
     atlas.textAlign = 'center';
     atlas.textBaseline = 'middle';
-    atlas.fillStyle = stone ? '#c4f6ef' : '#3b2412';
+    atlas.fillStyle = stone ? '#d2fff8' : '#3b2412';
     if (stone) {
       // Letras grabadas en la piedra: un poco de sombra las separa del bloque.
-      atlas.shadowColor = 'rgba(6, 28, 38, 0.75)';
-      atlas.shadowBlur = 3;
-      atlas.shadowOffsetY = 2;
+      atlas.shadowColor = 'rgba(6, 28, 38, 0.8)';
+      atlas.shadowBlur = 4;
+      atlas.shadowOffsetY = 3;
     }
     labels.forEach((text, index) => {
-      atlas.fillText(text, (index % columns) * 64 + 32, Math.floor(index / columns) * 64 + 34);
+      atlas.fillText(text, (index % columns) * cell + cell / 2, Math.floor(index / columns) * cell + cell * 0.53);
     });
   }
   const atlasTexture = track(new CanvasTexture(atlas?.canvas ?? document.createElement('canvas')));
   atlasTexture.colorSpace = SRGBColorSpace;
   const labelQuads: Parts = [];
-  const labelSize = stone ? 0.5 : 0.34;
-  const labelHeight = stone ? 0.215 : 0.145;
+  const labelSize = stone ? 0.62 : 0.34;
+  const labelHeight = stone ? 0.43 : 0.145;
   const label = (index: number, x: number, z: number): void => {
     const quad = new PlaneGeometry(labelSize, labelSize);
     const uv = quad.getAttribute('uv');
@@ -376,17 +472,32 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   if (landMerged) add(landMerged, solid);
   const lampMerged = mergeAll([...lamps, ...landscape.lamps]);
   if (lampMerged) add(lampMerged, glowing);
+  // Las orillas con resplandor suave usan un degradado (opaco hacia la orilla, transparente hacia fuera).
+  let shoreTexture: Texture | null = null;
+  if (look.softShore) {
+    const fade = makeCanvas(128, 128);
+    if (fade) {
+      const radial = fade.createRadialGradient(64, 64, 0, 64, 64, 64);
+      radial.addColorStop(0, 'rgba(255,255,255,0.15)');
+      radial.addColorStop(0.55, 'rgba(255,255,255,0.8)');
+      radial.addColorStop(0.68, 'rgba(255,255,255,0.7)');
+      radial.addColorStop(1, 'rgba(255,255,255,0)');
+      fade.fillStyle = radial;
+      fade.fillRect(0, 0, 128, 128);
+      shoreTexture = track(new CanvasTexture(fade.canvas));
+      shoreTexture.colorSpace = SRGBColorSpace;
+    }
+  }
   const shallowsMerged = mergeAll(landscape.shallows);
-  if (shallowsMerged) add(shallowsMerged, translucent(look.shallows[0], look.shallows[1]), 0);
+  if (shallowsMerged) add(shallowsMerged, translucent(look.shallows[0], look.shallows[1], shoreTexture), 0);
   const surfMerged = mergeAll(landscape.surf);
   if (surfMerged) add(surfMerged, translucent(look.surf[0], look.surf[1]), 0);
-  const heatMerged = mergeAll(landscape.heat);
-  if (heatMerged) add(heatMerged, translucent(0xff8a3a, 0.2), 0);
+  for (const glow of landscape.glows) addGlow(glow);
 
   // ---- Boyas: con cuerda alrededor del muelle, o dos sueltas junto al marco de piedra ----
   const buoyPoints: [number, number][] = [];
   if (stone) {
-    buoyPoints.push([-2.3, size * 0.46], [size + 2.1, size * 0.5]);
+    buoyPoints.push([-(frame + 1.6), size * 0.46], [size + frame + 1.4, size * 0.5]);
   } else {
     const buoyGap = frame + 1.6;
     const ringLength = size + buoyGap * 2;
