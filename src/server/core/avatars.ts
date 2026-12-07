@@ -17,15 +17,25 @@ const FOUND_MS = 60 * 60_000;
 const MISSING_MS = 5 * 60_000;
 const MAX_ENTRIES = 500;
 
-export const createAvatars = (lookup: AvatarLookup, now: () => number): Avatars => {
+export const createAvatars = (
+  lookup: AvatarLookup,
+  now: () => number,
+  log: (message: string) => void = () => undefined
+): Avatars => {
   const cached = new Map<string, { url: string | null; until: number }>();
   const pending = new Map<string, Promise<string | null>>();
 
   const fetchOne = async (username: string): Promise<string | null> => {
-    // Sin avatar o con la consulta fallida el resultado es el mismo: null.
+    // Sin avatar o con la consulta fallida el resultado es el mismo: null. El registro dice cuál de los dos fue.
     const url = await lookup(username).then(
-      (found) => found ?? null,
-      () => null
+      (found) => {
+        log(found ? `Snoovatar de u/${username}: ${found}` : `Snoovatar de u/${username}: Reddit no devuelve ninguno`);
+        return found ?? null;
+      },
+      (error: unknown) => {
+        log(`Snoovatar de u/${username}: la consulta falló (${error instanceof Error ? error.message : String(error)})`);
+        return null;
+      }
     );
     if (cached.size >= MAX_ENTRIES) cached.clear();
     cached.set(username, { url, until: now() + (url ? FOUND_MS : MISSING_MS) });

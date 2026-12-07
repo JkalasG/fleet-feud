@@ -9,6 +9,7 @@ const showImage = (badge: HTMLElement, url: string): void => {
   image.alt = '';
   image.referrerPolicy = 'no-referrer';
   image.addEventListener('load', () => badge.replaceChildren(image), { once: true });
+  image.addEventListener('error', () => console.warn(`No se pudo cargar el snoovatar: ${url}`), { once: true });
   image.src = url;
 };
 

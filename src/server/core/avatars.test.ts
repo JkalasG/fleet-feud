@@ -75,3 +75,23 @@ test('el ranking recibe el avatar solo en las filas que lo tienen', async () => 
   // El original no se modifica.
   assert.equal(board.gunners.rows[0]?.avatar, undefined);
 });
+
+test('el registro distingue entre "sin avatar", "con avatar" y "consulta fallida"', async () => {
+  const lines: string[] = [];
+  const avatars = createAvatars(
+    async (name) => {
+      if (name === 'roto') throw new Error('sin permiso');
+      return name === 'ana' ? 'https://i.redd.it/snoovatar/a.png' : undefined;
+    },
+    () => 0,
+    (message) => lines.push(message)
+  );
+  await avatars.get('ana');
+  await avatars.get('sin');
+  await avatars.get('roto');
+  assert.deepEqual(lines, [
+    'Snoovatar de u/ana: https://i.redd.it/snoovatar/a.png',
+    'Snoovatar de u/sin: Reddit no devuelve ninguno',
+    'Snoovatar de u/roto: la consulta falló (sin permiso)',
+  ]);
+});

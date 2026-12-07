@@ -31,7 +31,11 @@ import type {
 
 export const game = new Hono();
 
-const avatars = createAvatars((username) => reddit.getSnoovatarUrl(username), () => Date.now());
+const avatars = createAvatars(
+  (username) => reddit.getSnoovatarUrl(username),
+  () => Date.now(),
+  (message) => console.log(message)
+);
 
 const STATUS: Record<GameErrorCode, 400 | 403 | 404 | 409 | 429> = {
   no_battle: 404,
