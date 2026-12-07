@@ -5,10 +5,9 @@ import { finalizeBattle } from './close.ts';
 import { HOUR_MS } from './context.ts';
 import { getPlayer, joinBattle } from './join.ts';
 import { move } from './move.ts';
-import { shoot } from './shoot.ts';
 import { spy } from './spy.ts';
 import { getGameState } from './state.ts';
-import { makeCtx, type TestCtx } from './testing.ts';
+import { makeCtx, type TestCtx, shoot, sink } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
 import type { Cell } from '../../shared/sea.ts';
 
@@ -60,7 +59,13 @@ test('un jugador ve su barco y su disponibilidad', async () => {
   assert.equal(state.me?.actionReady, true);
   assert.equal(state.me?.canMove, true);
   assert.equal(state.me?.spottedAt, null);
-  assert.equal(state.me?.nextActionAt, Date.parse('2026-12-02T11:00:00Z'));
+  // Con los 3 disparos cargados no hay nada que esperar.
+  assert.equal(state.me?.shots, 3);
+  assert.equal(state.me?.maxShots, 3);
+  assert.equal(state.me?.nextActionAt, ctx.now());
+  assert.equal(state.me?.hp, 15);
+  assert.equal(state.me?.maxHp, 15);
+  assert.equal(state.me?.damageDealt, 0);
   assert.equal(state.ship?.name, 'SS u_a1');
 });
 
@@ -86,7 +91,7 @@ test('un impacto es público: nombre del barco hundido y de quién disparó', as
   await join(ctx, 'a1', 'A');
   await join(ctx, 'b1', 'B');
   const target = await where(ctx, 'b1');
-  await shoot(ctx, { day: DAY, userId: 'a1', cell: target });
+  await sink(ctx, { day: DAY, userId: 'a1', cell: target });
 
   const attacker = await stateOf(ctx, 'a1');
   assert.equal(attacker.enemy?.shots.length, 1);
@@ -105,7 +110,7 @@ test('el espía solo ve los barcos que localizó, con la hora', async () => {
   const ctx = await start();
   for (let n = 0; n < 4; n++) await join(ctx, `a${n}`, 'A');
   for (let n = 0; n < 4; n++) await join(ctx, `b${n}`, 'B');
-  await shoot(ctx, { day: DAY, userId: 'b0', cell: await where(ctx, 'a0') });
+  await sink(ctx, { day: DAY, userId: 'b0', cell: await where(ctx, 'a0') });
   ctx.clock.now += HOUR_MS;
   const seen = await where(ctx, 'b1');
   await spy(ctx, { day: DAY, userId: 'a0', cell: seen });
@@ -135,7 +140,7 @@ test('el aviso "te han localizado" lo ve el dueño y desaparece al moverse', asy
   await join(ctx, 'a1', 'A');
   await join(ctx, 'a2', 'A');
   await join(ctx, 'b1', 'B');
-  await shoot(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a2') });
+  await sink(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a2') });
   ctx.clock.now += HOUR_MS;
   await spy(ctx, { day: DAY, userId: 'a2', cell: await where(ctx, 'b1') });
 
@@ -158,14 +163,56 @@ test('el aviso "te han localizado" lo ve el dueño y desaparece al moverse', asy
   assert.equal(after.me?.canMove, false);
 });
 
-test('tras disparar la acción deja de estar disponible', async () => {
+test('al gastar los 3 disparos la acción deja de estar disponible hasta la siguiente carga', async () => {
   const ctx = await start();
   await join(ctx, 'a1', 'A');
   await join(ctx, 'b1', 'B');
-  await shoot(ctx, { day: DAY, userId: 'a1', cell: { x: 0, y: 0 } });
-  assert.equal((await stateOf(ctx, 'a1')).me?.actionReady, false);
-  ctx.clock.now += HOUR_MS;
-  assert.equal((await stateOf(ctx, 'a1')).me?.actionReady, true);
+  const cells = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 2, y: 0 },
+  ];
+  await shoot(ctx, { day: DAY, userId: 'a1', cell: cells[0]! });
+  const one = (await stateOf(ctx, 'a1')).me;
+  assert.equal(one?.shots, 2);
+  assert.equal(one?.actionReady, true);
+  assert.equal(one?.nextActionAt, Date.parse('2026-12-02T10:50:00Z'));
+
+  await shoot(ctx, { day: DAY, userId: 'a1', cell: cells[1]! });
+  await shoot(ctx, { day: DAY, userId: 'a1', cell: cells[2]! });
+  const none = (await stateOf(ctx, 'a1')).me;
+  assert.equal(none?.shots, 0);
+  assert.equal(none?.actionReady, false);
+
+  ctx.clock.now += 20 * 60_000;
+  const again = (await stateOf(ctx, 'a1')).me;
+  assert.equal(again?.shots, 1);
+  assert.equal(again?.actionReady, true);
+});
+
+test('la vida de los barcos tocados es pública: la ven los dos bandos y los aliados', async () => {
+  const ctx = await start();
+  await join(ctx, 'a1', 'A');
+  await join(ctx, 'a2', 'A');
+  await join(ctx, 'b1', 'B');
+  const target = await where(ctx, 'b1');
+  await shoot(ctx, { day: DAY, userId: 'a1', cell: target, damage: 5 });
+  await shoot(ctx, { day: DAY, userId: 'a1', cell: target, damage: 2 });
+
+  const attacker = await stateOf(ctx, 'a1');
+  assert.equal(attacker.enemy?.shots.length, 1);
+  assert.equal(attacker.enemy?.shots[0]?.result, 'hit');
+  assert.equal(attacker.enemy?.shots[0]?.hp, 8);
+  assert.equal(attacker.me?.damageDealt, 7);
+
+  // El dueño ve su propia vida, y su equipo la ve en el aliado.
+  const victim = await stateOf(ctx, 'b1');
+  assert.equal(victim.me?.hp, 8);
+  assert.equal(victim.me?.alive, true);
+  assert.equal(victim.mine?.shots[0]?.hp, 8);
+  await join(ctx, 'b2', 'B');
+  const mate = await stateOf(ctx, 'b2');
+  assert.deepEqual(mate.mine?.allies.map((ally) => ally.hp), [8]);
 });
 
 test('el bonus de bando pequeño aparece en la vista del jugador', async () => {

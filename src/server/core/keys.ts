@@ -29,9 +29,11 @@ export const keys = {
   scans: (day: string, sea: Side) => `ff:b:${day}:scans:${sea}`,
   /** userId → momento en que se hundió su barco. */
   sunk: (day: string) => `ff:b:${day}:sunk`,
+  /** userId → puntos de daño que ha recibido su barco (si no aparece, está entero). */
+  damage: (day: string) => `ff:b:${day}:dmg`,
   /** userId → aviso de "te han localizado". */
   spotted: (day: string) => `ff:b:${day}:spotted`,
-  /** Reservas de acción por franja horaria. */
+  /** Reservas de disparos (por hueco de 20 min) y de escaneos (por hora). */
   cooldowns: (day: string) => `ff:b:${day}:cd`,
   /** userId → momento del movimiento del día. */
   moved: (day: string) => `ff:b:${day}:moved`,

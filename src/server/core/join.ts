@@ -15,6 +15,8 @@ export type PlayerRecord = {
   y: number;
   sinks: number;
   spySinks: number;
+  /** Puntos de daño que ha causado con sus disparos. */
+  damage: number;
   joinedAt: number;
 };
 
@@ -35,6 +37,7 @@ export const parsePlayer = (
     y: Number(raw.y ?? 0),
     sinks: Number(raw.sinks ?? 0),
     spySinks: Number(raw.spySinks ?? 0),
+    damage: Number(raw.damage ?? 0),
     joinedAt: Number(raw.joinedAt ?? 0),
   };
 };
@@ -192,6 +195,7 @@ export const joinBattle = async (
     y: String(cell.y),
     sinks: '0',
     spySinks: '0',
+    damage: '0',
     joinedAt: String(ctx.now()),
   });
 

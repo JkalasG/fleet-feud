@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PRACTICE_SIZE } from '../shared/practice.ts';
 import { startPractice } from './practice.ts';
 
 test('una partida de práctica completa termina con un resultado y estados coherentes', async () => {
   const session = startPractice(null);
   let over: 'A' | 'B' | null = null;
-  for (let x = 0; x < 10 && !over; x += 1) {
-    for (let y = 0; y < 10 && !over; y += 1) {
+  for (let x = 0; x < PRACTICE_SIZE && !over; x += 1) {
+    for (let y = 0; y < PRACTICE_SIZE && !over; y += 1) {
       const state = session.state();
       if (!state.me?.alive) {
         // Hundido: el espía puede escanear.

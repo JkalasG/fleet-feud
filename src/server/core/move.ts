@@ -3,6 +3,7 @@ import { isSunk, requirePlayer } from './actions.ts';
 import { sizeOf } from './battle.ts';
 import { GameError, type Ctx } from './context.ts';
 import { keys } from './keys.ts';
+import { parseShot, type ShotRecord } from './shoot.ts';
 import { cellKey, inBounds, type Cell } from '../../shared/sea.ts';
 
 export type MoveResult = { from: Cell; to: Cell };
@@ -59,6 +60,13 @@ export const move = async (
     x: String(cell.x),
     y: String(cell.y),
   });
+  // Si el enemigo ya había tocado este barco, esa marca deja de ser cierta: la casilla vieja pasa a ser agua.
+  const oldShot = await ctx.store.hGet(keys.shots(day, sea), fromKey);
+  const parsed = oldShot ? parseShot(oldShot) : null;
+  if (parsed && parsed.r === 'h') {
+    const water: ShotRecord = { r: 'w', by: parsed.by, byName: parsed.byName, at: parsed.at };
+    await ctx.store.hSet(keys.shots(day, sea), { [fromKey]: JSON.stringify(water) });
+  }
   // Ha reaccionado: el aviso de "te han localizado" desaparece. Las marcas del enemigo
   // se quedan en el sitio antiguo, pero ya no son ciertas.
   await ctx.store.hDel(keys.spotted(day), [userId]);

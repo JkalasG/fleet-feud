@@ -1,7 +1,7 @@
 // Vista del juego para un jugador. Antitrampas: solo incluye resultados públicos
 // (disparos, hundimientos, barcos avistados). Las posiciones de barcos enemigos a flote
 // no salen nunca del servidor, y de tu propio bando solo ves tu barco.
-import { isActionReady, isSunk } from './actions.ts';
+import { isSpyReady, shotStock } from './actions.ts';
 import {
   getBattle,
   getBonus,
@@ -24,6 +24,7 @@ import type {
   ShotView,
   SpottedView,
 } from '../../shared/protocol.ts';
+import { hpLeft, MAX_HP, MAX_SHOTS } from '../../shared/rules.ts';
 import { parseCellKey } from '../../shared/sea.ts';
 import { otherSide, sunkFraction, type Side } from '../../shared/victory.ts';
 
@@ -49,10 +50,25 @@ const battleView = (battle: BattleRecord): BattleView => ({
   winner: battle.winner,
 });
 
+/** Vida de cada barco: daño recibido y hundidos del día. Se lee una vez por petición. */
+type Health = { damage: Record<string, string>; sunk: Record<string, string> };
+
+const readHealth = async (ctx: Ctx, day: string): Promise<Health> => {
+  const [damage, sunk] = await Promise.all([
+    ctx.store.hGetAll(keys.damage(day)),
+    ctx.store.hGetAll(keys.sunk(day)),
+  ]);
+  return { damage, sunk };
+};
+
+const hpOfShip = (health: Health, userId: string): number =>
+  userId in health.sunk ? 0 : hpLeft(Number(health.damage[userId] ?? 0));
+
 const readShots = async (
   ctx: Ctx,
   day: string,
-  sea: Side
+  sea: Side,
+  health: Health
 ): Promise<ShotView[]> => {
   const raw = await ctx.store.hGetAll(keys.shots(day, sea));
   const out: ShotView[] = [];
@@ -69,6 +85,7 @@ const readShots = async (
     if (shot.r === 'h' && shot.un) {
       view.ship = { username: shot.un, name: shot.n ?? '' };
     }
+    if (shot.r === 'h' && shot.u) view.hp = hpOfShip(health, shot.u);
     out.push(view);
   }
   return out;
@@ -108,16 +125,16 @@ const readAllies = async (
   ctx: Ctx,
   day: string,
   side: Side,
-  selfId: string
+  selfId: string,
+  health: Health
 ): Promise<AllyView[]> => {
-  const [occupancy, sunk] = await Promise.all([
-    ctx.store.hGetAll(keys.occupancy(day, side)),
-    ctx.store.hGetAll(keys.sunk(day)),
-  ]);
+  const occupancy = await ctx.store.hGetAll(keys.occupancy(day, side));
   const out: AllyView[] = [];
   for (const [key, userId] of Object.entries(occupancy)) {
     const cell = parseCellKey(key);
-    if (cell && userId !== selfId) out.push({ ...cell, alive: !(userId in sunk) });
+    if (cell && userId !== selfId) {
+      out.push({ ...cell, alive: !(userId in health.sunk), hp: hpOfShip(health, userId) });
+    }
   }
   return out;
 };
@@ -140,12 +157,14 @@ const readSpottedAt = async (
 const meView = async (
   ctx: Ctx,
   battle: BattleRecord,
-  player: PlayerRecord
+  player: PlayerRecord,
+  health: Health
 ): Promise<MeView> => {
   const day = battle.day;
-  const alive = !(await isSunk(ctx, day, player.userId));
-  const [ready, moved, spottedAt, bonus] = await Promise.all([
-    isActionReady(ctx, day, player.userId, alive ? 'shot' : 'spy'),
+  const alive = !(player.userId in health.sunk);
+  const [stock, spyReady, moved, spottedAt, bonus] = await Promise.all([
+    shotStock(ctx, day, player),
+    isSpyReady(ctx, day, player.userId),
     ctx.store.hGet(keys.moved(day), player.userId),
     readSpottedAt(ctx, day, player.userId),
     getBonus(ctx, battle),
@@ -157,8 +176,13 @@ const meView = async (
     shipName: player.shipName,
     cell: { x: player.x, y: player.y },
     alive,
-    actionReady: ready && battle.status === 'open',
-    nextActionAt: nextSlotAt(ctx.now()),
+    actionReady: battle.status === 'open' && (alive ? stock.stored > 0 : spyReady),
+    nextActionAt: alive ? (stock.nextAt ?? ctx.now()) : nextSlotAt(ctx.now()),
+    hp: hpOfShip(health, player.userId),
+    maxHp: MAX_HP,
+    shots: stock.stored,
+    maxShots: MAX_SHOTS,
+    damageDealt: player.damage,
     canMove: alive && (ctx.unlimited === true || moved === undefined) && battle.status === 'open',
     spottedAt: alive ? spottedAt : null,
     sinks: player.sinks,
@@ -188,13 +212,14 @@ export const getGameState = async (
   }
 
   const target = otherSide(player.side);
+  const health = await readHealth(ctx, day);
   const [me, ship, enemyShots, scans, myShots, allies, result] = await Promise.all([
-    meView(ctx, battle, player),
+    meView(ctx, battle, player, health),
     getShip(ctx, userId),
-    readShots(ctx, day, target),
+    readShots(ctx, day, target, health),
     readScans(ctx, day, target),
-    readShots(ctx, day, player.side),
-    readAllies(ctx, day, player.side, userId),
+    readShots(ctx, day, player.side, health),
+    readAllies(ctx, day, player.side, userId, health),
     getPlayerResult(ctx, day, userId),
   ]);
 

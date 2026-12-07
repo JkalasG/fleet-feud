@@ -1,5 +1,5 @@
 // Espiar (barco hundido): revelar una zona del mar enemigo y avisar a los barcos localizados.
-import { isSunk, requirePlayer, reserveAction } from './actions.ts';
+import { isSunk, requirePlayer, reserveSpy } from './actions.ts';
 import { getBonus, sizeOf } from './battle.ts';
 import { GameError, nextSlotAt, type Ctx } from './context.ts';
 import { getPlayer } from './join.ts';
@@ -60,7 +60,7 @@ export const spy = async (
     throw new GameError('out_of_bounds', 'Esa casilla no está en el mar');
   }
 
-  await reserveAction(ctx, day, userId, 'spy');
+  await reserveSpy(ctx, day, userId);
   const bonus = await getBonus(ctx, battle);
   const shape = (player.side === 'A' ? bonus.A : bonus.B).spy;
 

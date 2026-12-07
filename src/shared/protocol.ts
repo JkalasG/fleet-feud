@@ -32,6 +32,8 @@ export type ShotView = Cell & {
   at: number;
   /** Solo en impactos. */
   ship?: { username: string; name: string };
+  /** Solo en impactos: vida que le queda al barco tocado (0 si está hundido). */
+  hp?: number;
 };
 
 export type SpottedView = Cell & {
@@ -42,7 +44,7 @@ export type SpottedView = Cell & {
 export type ScannedView = Cell & { at: number };
 
 /** Un aliado de tu mismo bando (su posición no es secreta para tu equipo). */
-export type AllyView = Cell & { alive: boolean };
+export type AllyView = Cell & { alive: boolean; hp: number };
 
 export type MeView = {
   side: Side;
@@ -50,9 +52,18 @@ export type MeView = {
   shipName: string;
   cell: Cell;
   alive: boolean;
-  /** Disparo (si estás a flote) o revelación (si estás hundido) disponible esta hora. */
+  /** Disparo (si estás a flote) o escaneo (si estás hundido) disponible ahora. */
   actionReady: boolean;
+  /** Cuándo llega el próximo disparo (a flote) o escaneo (hundido). */
   nextActionAt: number;
+  /** Vida del barco y su máximo. */
+  hp: number;
+  maxHp: number;
+  /** Disparos guardados y su máximo. */
+  shots: number;
+  maxShots: number;
+  /** Puntos de daño que has causado hoy. */
+  damageDealt: number;
   canMove: boolean;
   /** Aviso "¡Te han localizado!": cuándo te revelaron, o null. */
   spottedAt: number | null;
@@ -130,6 +141,8 @@ export type Leaderboard = {
 export type JoinRequest = { side: Side };
 export type ShipRequest = { name: string; look: ShipLook };
 export type CellRequest = { x: number; y: number };
+/** Un disparo lleva el daño que marcó el termómetro (de 1 a 5). */
+export type ShootRequest = CellRequest & { damage: number };
 
 // ---- Respuestas ----
 
@@ -146,7 +159,7 @@ export type JoinResponse = { type: 'join'; alreadyJoined: boolean; state: GameSt
 
 export type ShootResponse = {
   type: 'shoot';
-  cells: { x: number; y: number; result: 'water' | 'hit' }[];
+  cells: { x: number; y: number; result: 'water' | 'hit'; damage?: number; hp?: number }[];
   skipped: number;
   /** Barcos hundidos con este disparo, para el anuncio "Hundiste el HMS Pepinillo de u/...". */
   sunk: { username: string; shipName: string; x: number; y: number }[];

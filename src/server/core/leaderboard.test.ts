@@ -4,8 +4,7 @@ import { createBattle } from './battle.ts';
 import { finalizeBattle } from './close.ts';
 import { getLeaderboard } from './leaderboard.ts';
 import { getPlayer, joinBattle } from './join.ts';
-import { shoot } from './shoot.ts';
-import { makeCtx } from './testing.ts';
+import { makeCtx, sink } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
 
 const DAY = '2026-12-02';
@@ -30,7 +29,7 @@ test('sin disparos los rankings de puntuación están vacíos y los supervivient
 test('un hundimiento sube al artillero al primer puesto con su posición', async () => {
   const ctx = await setup();
   const victim = (await getPlayer(ctx, DAY, 'b1'))!;
-  await shoot(ctx, { day: DAY, userId: 'a1', cell: { x: victim.x, y: victim.y } });
+  await sink(ctx, { day: DAY, userId: 'a1', cell: { x: victim.x, y: victim.y } });
   const board = await getLeaderboard(ctx, { day: DAY, userId: 'a1' });
   assert.equal(board.gunners.rows[0]?.username, 'u_a1');
   assert.equal(board.gunners.rows[0]?.score, 1);
@@ -44,7 +43,7 @@ test('no hay ranking si no hay batalla y al cerrar se usan los supervivientes de
   await assert.rejects(getLeaderboard(makeCtx(), { day: DAY, userId: null }), { code: 'no_battle' });
   const ctx = await setup();
   const victim = (await getPlayer(ctx, DAY, 'b1'))!;
-  await shoot(ctx, { day: DAY, userId: 'a1', cell: { x: victim.x, y: victim.y } });
+  await sink(ctx, { day: DAY, userId: 'a1', cell: { x: victim.x, y: victim.y } });
   await finalizeBattle(ctx, DAY);
   const board = await getLeaderboard(ctx, { day: DAY, userId: null });
   assert.ok(board.survivors.rows.every((row) => row.side === 'A' || row.side === 'B'));

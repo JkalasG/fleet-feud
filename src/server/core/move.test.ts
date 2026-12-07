@@ -5,9 +5,8 @@ import { DAY_MS, GameError, HOUR_MS } from './context.ts';
 import { getPlayer, joinBattle } from './join.ts';
 import { keys } from './keys.ts';
 import { move } from './move.ts';
-import { shoot } from './shoot.ts';
 import { spy } from './spy.ts';
-import { makeCtx, type TestCtx } from './testing.ts';
+import { makeCtx, type TestCtx, shoot, sink } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
 import { cellKey, MIN_SEA_SIZE, type Cell } from '../../shared/sea.ts';
 
@@ -115,7 +114,7 @@ test('un barco hundido no se puede mover', async () => {
   const ctx = await start();
   await join(ctx, 'a1', 'A');
   await join(ctx, 'b1', 'B');
-  await shoot(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a1') });
+  await sink(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a1') });
   assert.equal(
     await code(move(ctx, { day: DAY, userId: 'a1', cell: await freeCell(ctx, 'A') })),
     'ship_sunk'
@@ -143,7 +142,7 @@ test('moverse a tiempo quita el aviso y la marca vieja del enemigo ya no es cier
   await join(ctx, 'b1', 'B');
 
   // a2 es hundido y espía: localiza a b1.
-  await shoot(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a2') });
+  await sink(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a2') });
   ctx.clock.now += HOUR_MS;
   const old = await where(ctx, 'b1');
   await spy(ctx, { day: DAY, userId: 'a2', cell: old });
@@ -163,12 +162,29 @@ test('moverse a tiempo quita el aviso y la marca vieja del enemigo ya no es cier
   assert.equal(shot.sunk.length, 0);
 });
 
+test('al mover un barco tocado, su casilla vieja pasa a ser agua para el enemigo', async () => {
+  const ctx = await start();
+  await join(ctx, 'a1', 'A');
+  await join(ctx, 'b1', 'B');
+  const old = await where(ctx, 'b1');
+  await shoot(ctx, { day: DAY, userId: 'a1', cell: old, damage: 4 });
+  const before = await ctx.store.hGet(keys.shots(DAY, 'B'), cellKey(old));
+  assert.equal(JSON.parse(before!).r, 'h');
+
+  await move(ctx, { day: DAY, userId: 'b1', cell: await freeCell(ctx, 'B') });
+  const after = JSON.parse((await ctx.store.hGet(keys.shots(DAY, 'B'), cellKey(old)))!);
+  assert.equal(after.r, 'w');
+  assert.equal(after.u, undefined);
+  // El barco conserva el daño que ya tenía.
+  assert.equal(await ctx.store.hGet(keys.damage(DAY), 'b1'), '4');
+});
+
 test('un disparo a la casilla antigua tras mover no da crédito al espía', async () => {
   const ctx = await start();
   await join(ctx, 'a1', 'A');
   await join(ctx, 'a2', 'A');
   await join(ctx, 'b1', 'B');
-  await shoot(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a2') });
+  await sink(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a2') });
   ctx.clock.now += HOUR_MS;
   const old = await where(ctx, 'b1');
   await spy(ctx, { day: DAY, userId: 'a2', cell: old });

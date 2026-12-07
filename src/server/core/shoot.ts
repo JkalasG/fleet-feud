@@ -2,14 +2,21 @@
 import {
   isSunk,
   requirePlayer,
-  reserveAction,
+  reserveShot,
 } from './actions.ts';
 import { getBattle, getBonus, scoreFor, sizeOf } from './battle.ts';
 import { finalizeBattle, type BattleSummary } from './close.ts';
-import { GameError, nextSlotAt, type Ctx } from './context.ts';
+import { GameError, type Ctx } from './context.ts';
 import { getPlayer, type PlayerRecord } from './join.ts';
 import { keys } from './keys.ts';
 import { parseScan } from './spy.ts';
+import {
+  hpLeft,
+  isDamage,
+  MAX_DAMAGE,
+  MIN_DAMAGE,
+  nextShotSlotAt,
+} from '../../shared/rules.ts';
 import { areaCells, cellKey, inBounds, type Cell } from '../../shared/sea.ts';
 import { isTotalVictory, otherSide, type Side } from '../../shared/victory.ts';
 
@@ -33,7 +40,14 @@ export type SunkShip = {
   cell: Cell;
 };
 
-export type ShotCell = { cell: Cell; result: 'water' | 'hit' };
+export type ShotCell = {
+  cell: Cell;
+  result: 'water' | 'hit';
+  /** Daño del impacto (solo en impactos). */
+  damage?: number;
+  /** Vida que le queda al barco tras el impacto; 0 si se hundió (solo en impactos). */
+  hp?: number;
+};
 
 export type ShootResult = {
   cells: ShotCell[];
@@ -90,9 +104,12 @@ const sinkShip = async (
 
 export const shoot = async (
   ctx: Ctx,
-  input: { day: string; userId: string; cell: Cell }
+  input: { day: string; userId: string; cell: Cell; damage: number }
 ): Promise<ShootResult> => {
-  const { day, userId, cell } = input;
+  const { day, userId, cell, damage } = input;
+  if (!isDamage(damage)) {
+    throw new GameError('invalid', `El daño debe ser un entero de ${MIN_DAMAGE} a ${MAX_DAMAGE}`);
+  }
   const { battle, player } = await requirePlayer(ctx, day, userId);
 
   if (await isSunk(ctx, day, userId)) {
@@ -105,7 +122,7 @@ export const shoot = async (
     throw new GameError('out_of_bounds', 'Esa casilla no está en el mar');
   }
 
-  const release = await reserveAction(ctx, day, userId, 'shot');
+  const release = await reserveShot(ctx, day, player);
   const bonus = await getBonus(ctx, battle);
   const shape = (player.side === 'A' ? bonus.A : bonus.B).shot;
 
@@ -119,32 +136,30 @@ export const shoot = async (
     const occupant = await ctx.store.hGet(keys.occupancy(day, target), key);
     const victim = occupant ? await getPlayer(ctx, day, occupant) : null;
 
-    const record: ShotRecord = victim
-      ? {
-          r: 'h',
-          by: userId,
-          byName: player.username,
-          at: now,
-          u: victim.userId,
-          un: victim.username,
-          n: victim.shipName,
-        }
-      : { r: 'w', by: userId, byName: player.username, at: now };
-
-    const claimed = await ctx.store.hSetNX(
-      keys.shots(day, target),
-      key,
-      JSON.stringify(record)
-    );
-    if (claimed === 0) {
-      skipped++;
-      continue;
-    }
-
     if (victim) {
-      const newlySunk = await sinkShip(ctx, day, target, victim.userId, player, area);
-      results.push({ cell: area, result: 'hit' });
-      if (newlySunk) {
+      // Los restos de un barco ya hundido no se vuelven a disparar.
+      if (await isSunk(ctx, day, victim.userId)) {
+        skipped++;
+        continue;
+      }
+      // El daño se suma de forma atómica: dos disparos a la vez no se pisan.
+      const total = await ctx.store.hIncrBy(keys.damage(day), victim.userId, damage);
+      const left = hpLeft(total);
+      const dealt = Math.min(damage, hpLeft(total - damage));
+      const record: ShotRecord = {
+        r: 'h',
+        by: userId,
+        byName: player.username,
+        at: now,
+        u: victim.userId,
+        un: victim.username,
+        n: victim.shipName,
+      };
+      await ctx.store.hSet(keys.shots(day, target), { [key]: JSON.stringify(record) });
+      await ctx.store.hIncrBy(keys.player(day, userId), 'damage', dealt);
+      results.push({ cell: area, result: 'hit', damage, hp: left });
+
+      if (left === 0 && (await sinkShip(ctx, day, target, victim.userId, player, area))) {
         sunk.push({
           userId: victim.userId,
           username: victim.username,
@@ -152,9 +167,17 @@ export const shoot = async (
           cell: area,
         });
       }
-    } else {
-      results.push({ cell: area, result: 'water' });
+      continue;
     }
+
+    // El agua se dispara una sola vez.
+    const record: ShotRecord = { r: 'w', by: userId, byName: player.username, at: now };
+    const claimed = await ctx.store.hSetNX(keys.shots(day, target), key, JSON.stringify(record));
+    if (claimed === 0) {
+      skipped++;
+      continue;
+    }
+    results.push({ cell: area, result: 'water' });
   }
 
   if (results.length === 0) {
@@ -174,7 +197,7 @@ export const shoot = async (
     cells: results,
     skipped,
     sunk,
-    nextActionAt: nextSlotAt(now),
+    nextActionAt: nextShotSlotAt(player.joinedAt, now),
     totalVictory,
   };
 };

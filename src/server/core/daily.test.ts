@@ -5,9 +5,8 @@ import { DAY_MS, HOUR_MS } from './context.ts';
 import { runDailyCycle, runHourly, type RedditActions } from './daily.ts';
 import { joinBattle } from './join.ts';
 import { keys } from './keys.ts';
-import { shoot } from './shoot.ts';
 import { getPlayer } from './join.ts';
-import { makeCtx } from './testing.ts';
+import { makeCtx, sink } from './testing.ts';
 import { addExtraPolls } from './pollSource.ts';
 import { POLLS, pollForDay } from '../../shared/polls.ts';
 
@@ -94,7 +93,7 @@ test('al cambiar de día cierra la anterior, comenta el resumen y crea la nueva'
   await join('a1', 'A');
   await join('b1', 'B');
   const b1 = await getPlayer(ctx, TODAY, 'b1');
-  await shoot(ctx, { day: TODAY, userId: 'a1', cell: { x: b1!.x, y: b1!.y } });
+  await sink(ctx, { day: TODAY, userId: 'a1', cell: { x: b1!.x, y: b1!.y } });
 
   ctx.clock.now = Date.parse('2026-12-03T00:00:05Z');
   const result = await runDailyCycle(ctx, reddit.actions);

@@ -4,9 +4,8 @@ import { createBattle } from './battle.ts';
 import { GameError, HOUR_MS } from './context.ts';
 import { getPlayer, joinBattle } from './join.ts';
 import { keys } from './keys.ts';
-import { shoot } from './shoot.ts';
 import { parseScan, spy } from './spy.ts';
-import { makeCtx, type TestCtx } from './testing.ts';
+import { makeCtx, type TestCtx, shoot, sink } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
 import { areaCells, cellKey, MIN_SEA_SIZE, type Cell } from '../../shared/sea.ts';
 
@@ -40,7 +39,7 @@ const code = async (promise: Promise<unknown>): Promise<string> => {
 const sunkSpy = async (ctx: TestCtx): Promise<void> => {
   await join(ctx, 'a1', 'A');
   await join(ctx, 'b1', 'B');
-  await shoot(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a1') });
+  await sink(ctx, { day: DAY, userId: 'b1', cell: await where(ctx, 'a1') });
   ctx.clock.now += HOUR_MS; // el espía estrena su primera revelación
 };
 
@@ -128,7 +127,7 @@ test('el espía del bando pequeño revela una zona mayor', async () => {
   await join(ctx, 'b1', 'B');
   await join(ctx, 'b2', 'B');
   for (let n = 0; n < 30; n++) await join(ctx, `a${n}`, 'A');
-  await shoot(ctx, { day: DAY, userId: 'a0', cell: await where(ctx, 'b1') });
+  await sink(ctx, { day: DAY, userId: 'a0', cell: await where(ctx, 'b1') });
   ctx.clock.now += HOUR_MS;
 
   const result = await spy(ctx, { day: DAY, userId: 'b1', cell: { x: 7, y: 7 } });
@@ -160,7 +159,7 @@ test('si el barco localizado se hunde después, el espía recibe el crédito', a
 
   // Otro compañero de A dispara a la posición revelada.
   await join(ctx, 'a2', 'A');
-  const shot = await shoot(ctx, { day: DAY, userId: 'a2', cell: target });
+  const shot = await sink(ctx, { day: DAY, userId: 'a2', cell: target });
   assert.equal(shot.sunk.length, 1);
 
   assert.equal((await getPlayer(ctx, DAY, 'a1'))?.spySinks, 1);
@@ -174,7 +173,7 @@ test('el crédito del espía no se da dos veces por la misma revelación', async
   const target = await where(ctx, 'b1');
   await spy(ctx, { day: DAY, userId: 'a1', cell: target });
   await join(ctx, 'a2', 'A');
-  await shoot(ctx, { day: DAY, userId: 'a2', cell: target });
+  await sink(ctx, { day: DAY, userId: 'a2', cell: target });
   await assert.rejects(shoot(ctx, { day: DAY, userId: 'a2', cell: target }));
   assert.equal((await getPlayer(ctx, DAY, 'a1'))?.spySinks, 1);
 });
@@ -183,7 +182,7 @@ test('sin revelación previa, el hundimiento no da crédito de espía', async ()
   const ctx = await start();
   await sunkSpy(ctx);
   await join(ctx, 'a2', 'A');
-  await shoot(ctx, { day: DAY, userId: 'a2', cell: await where(ctx, 'b1') });
+  await sink(ctx, { day: DAY, userId: 'a2', cell: await where(ctx, 'b1') });
   assert.equal((await getPlayer(ctx, DAY, 'a1'))?.spySinks, 0);
 });
 
@@ -192,7 +191,7 @@ test('los barcos ya hundidos no se vuelven a localizar', async () => {
   await sunkSpy(ctx);
   await join(ctx, 'a2', 'A');
   const target = await where(ctx, 'b1');
-  await shoot(ctx, { day: DAY, userId: 'a2', cell: target });
+  await sink(ctx, { day: DAY, userId: 'a2', cell: target });
   const result = await spy(ctx, { day: DAY, userId: 'a1', cell: target });
   assert.equal(result.spotted.length, 0);
 });

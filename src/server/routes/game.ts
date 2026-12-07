@@ -12,6 +12,7 @@ import { liveReddit } from '../core/redditActions.ts';
 import { updateShip } from '../core/ships.ts';
 import { spy } from '../core/spy.ts';
 import { getGameState } from '../core/state.ts';
+import { isDamage } from '../../shared/rules.ts';
 import type {
   ApiError,
   CellRequest,
@@ -20,6 +21,7 @@ import type {
   LeaderboardResponse,
   MoveResponse,
   ShipResponse,
+  ShootRequest,
   ShootResponse,
   SpyResponse,
   StateResponse,
@@ -94,6 +96,18 @@ const readCell = async (c: Context): Promise<CellRequest> => {
   throw new GameError('invalid', 'Falta una casilla válida (x, y)');
 };
 
+/** Casilla y daño de un disparo: el daño es el número en que se paró el termómetro. */
+const readShot = async (c: Context): Promise<ShootRequest> => {
+  const body: unknown = await c.req.json().catch(() => null);
+  if (typeof body === 'object' && body !== null && 'x' in body && 'y' in body && 'damage' in body) {
+    const { x, y, damage } = body;
+    if (Number.isInteger(x) && Number.isInteger(y) && isDamage(damage)) {
+      return { x: Number(x), y: Number(y), damage };
+    }
+  }
+  throw new GameError('invalid', 'Falta una casilla válida (x, y) y un daño de 1 a 5');
+};
+
 const requireDay = async (): Promise<string> => {
   const day = await resolveDay();
   if (!day) throw new GameError('no_battle', 'No hay batalla hoy');
@@ -152,13 +166,19 @@ game.post('/join', async (c) => {
 
 game.post('/shoot', async (c) => {
   try {
-    const cell = await readCell(c);
+    const { x, y, damage } = await readShot(c);
     const { userId } = await identify();
     const day = await requireDay();
-    const result = await shoot(liveCtx(), { day, userId, cell });
+    const result = await shoot(liveCtx(), { day, userId, cell: { x, y }, damage });
     return c.json<ShootResponse>({
       type: 'shoot',
-      cells: result.cells.map((r) => ({ x: r.cell.x, y: r.cell.y, result: r.result })),
+      cells: result.cells.map((r) => ({
+        x: r.cell.x,
+        y: r.cell.y,
+        result: r.result,
+        ...(r.damage !== undefined ? { damage: r.damage } : {}),
+        ...(r.hp !== undefined ? { hp: r.hp } : {}),
+      })),
       skipped: result.skipped,
       sunk: result.sunk.map((s) => ({
         username: s.username,
