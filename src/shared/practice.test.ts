@@ -41,22 +41,57 @@ test('ninguna colocación se repite dos veces seguidas, ni la tuya ni la enemiga
   }
 });
 
-test('disparar repetido a la misma casilla falla y un impacto hunde el barco', () => {
-  const p = createPractice({ mine: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 0 }], enemy: [{ x: 5, y: 5 }, { x: 6, y: 5 }, { x: 7, y: 5 }, { x: 8, y: 5 }, { x: 9, y: 5 }] }, 'Me');
-  assert.equal(playerShoot(p, { x: 5, y: 5 }).result, 'hit');
+const LAYOUT = {
+  mine: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 0 }],
+  enemy: [{ x: 5, y: 5 }, { x: 6, y: 5 }, { x: 7, y: 5 }, { x: 8, y: 5 }, { x: 9, y: 5 }],
+};
+
+test('los barcos tienen 15 de vida; un impacto resta el daño y el agua solo se dispara una vez', () => {
+  const p = createPractice(LAYOUT, 'Me');
+  assert.ok(p.enemies.every((ship) => ship.hp === 15));
+  const hit = playerShoot(p, { x: 5, y: 5 }, 4);
+  assert.equal(hit.result, 'hit');
+  assert.equal(hit.damage, 4);
+  assert.equal(hit.hp, 11);
+  assert.equal(p.enemies[0]?.hp, 11);
+  assert.equal(p.enemies[0]?.alive, true);
+  assert.equal(p.damageDealt, 4);
+  assert.equal(playerShoot(p, { x: 0, y: 9 }, 5).result, 'water');
+  assert.throws(() => playerShoot(p, { x: 0, y: 9 }, 5), PracticeRuleError);
+});
+
+test('la casilla de un barco a flote se vuelve a disparar hasta hundirlo y los restos no', () => {
+  const p = createPractice(LAYOUT, 'Me');
+  const cell = { x: 5, y: 5 };
+  assert.deepEqual([5, 5, 5].map((damage) => playerShoot(p, cell, damage).hp), [10, 5, 0]);
   assert.equal(p.enemies[0]?.alive, false);
-  assert.equal(playerShoot(p, { x: 0, y: 9 }).result, 'water');
-  assert.throws(() => playerShoot(p, { x: 0, y: 9 }), PracticeRuleError);
+  assert.equal(p.damageDealt, 15);
+  // Un solo registro por casilla, aunque se haya disparado tres veces.
+  assert.equal(p.shotsAtEnemy.filter((shot) => shot.x === 5 && shot.y === 5).length, 1);
+  assert.throws(() => playerShoot(p, cell, 5), { code: 'already_shot' });
+});
+
+test('el daño de matar no cuenta de más y tiene que ser un entero de 1 a 5', () => {
+  const p = createPractice(LAYOUT, 'Me');
+  const ship = p.enemies[0];
+  assert.ok(ship);
+  ship.hp = 2;
+  playerShoot(p, { x: 5, y: 5 }, 5);
+  assert.equal(p.damageDealt, 2);
+  for (const bad of [0, 6, -1, 2.5, Number.NaN]) {
+    assert.throws(() => playerShoot(p, { x: 6, y: 5 }, bad), { code: 'invalid' });
+  }
 });
 
 test('hundir toda la flota enemiga es victoria y hundir la tuya, derrota', () => {
-  const layout = { mine: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }, { x: 4, y: 0 }], enemy: [{ x: 5, y: 5 }, { x: 6, y: 5 }, { x: 7, y: 5 }, { x: 8, y: 5 }, { x: 9, y: 5 }] };
+  const layout = LAYOUT;
   const win = createPractice(layout, 'Me');
-  for (const ship of layout.enemy) playerShoot(win, ship);
+  for (const ship of layout.enemy) for (let n = 0; n < 3; n += 1) playerShoot(win, ship, 5);
   assert.equal(outcomeOf(win), 'A');
-  // Mis barcos en la primera columna: con `random() = 0` cada enemigo dispara a la primera casilla
-  // sin disparar (columna a columna, de arriba abajo), así que los cinco caen en un solo turno.
+  // Mis barcos en la primera columna y con 1 de vida: con `random() = 0` cada enemigo dispara a la primera
+  // casilla sin disparar (columna a columna, de arriba abajo) con daño 1, así que los cinco caen en un turno.
   const lose = createPractice({ ...layout, mine: [0, 1, 2, 3, 4].map((y) => ({ x: 0, y })) }, 'Me');
+  for (const ship of lose.mine) ship.hp = 1;
   ghostTurn(lose, () => 0);
   assert.equal(outcomeOf(lose), 'B');
 });
@@ -69,6 +104,33 @@ test('el escaneo solo funciona hundido y revela fantasmas vivos de la zona', () 
   me.alive = false;
   const result = playerScan(p, { x: 5, y: 5 });
   assert.equal(result.found.length, 2);
+});
+
+test('los fantasmas enemigos rematan primero a tus barcos tocados', () => {
+  const p = createPractice(LAYOUT, 'Me');
+  const ally = p.mine[1];
+  assert.ok(ally);
+  ally.hp = 8;
+  p.shotsAtMine.push({ x: 1, y: 0, result: 'hit', by: 'enemy', shipName: ally.name, damage: 7, hp: 8 });
+  // random() = 0.5 → daño 5: el primer disparo lo deja en 3 y el segundo lo hunde.
+  const made = ghostTurn(p, () => 0.5).filter((shot) => shot.by === 'enemy');
+  assert.deepEqual(made.slice(0, 2).map((shot) => [shot.x, shot.y]), [[1, 0], [1, 0]]);
+  assert.deepEqual(made.slice(0, 2).map((shot) => shot.hp), [3, 0]);
+  assert.equal(ally.alive, false);
+  assert.equal(p.shotsAtMine.filter((shot) => shot.x === 1 && shot.y === 0).length, 1);
+});
+
+test('mover un barco tocado deja agua en su casilla vieja, pero conserva su vida', () => {
+  const p = createPractice(LAYOUT, 'Me');
+  const me = p.mine[0];
+  assert.ok(me);
+  me.hp = 9;
+  p.shotsAtMine.push({ x: 0, y: 0, result: 'hit', by: 'enemy', shipName: me.name, damage: 6, hp: 9 });
+  playerMove(p, { x: 9, y: 9 });
+  const old = p.shotsAtMine.find((shot) => shot.x === 0 && shot.y === 0);
+  assert.equal(old?.result, 'water');
+  assert.equal(old?.hp, undefined);
+  assert.equal(me.hp, 9);
 });
 
 test('mover: casilla propia ocupada o disparada se rechaza', () => {

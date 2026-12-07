@@ -9,6 +9,7 @@ import type {
   MoveResponse,
   ShipRequest,
   ShipResponse,
+  ShootRequest,
   ShootResponse,
   SpyResponse,
   StateResponse,
@@ -32,7 +33,7 @@ const MESSAGES: Record<string, readonly [string, string]> = {
   already_joined: ['You already picked a side today.', 'Ya elegiste bando hoy.'],
   ship_sunk: ['Your ship was sunk.', 'Tu barco está hundido.'],
   not_sunk: ['Only sunk ships can spy.', 'Solo los barcos hundidos pueden espiar.'],
-  cooldown: ["Your next action isn't ready yet.", 'Tu próxima acción aún no está lista.'],
+  cooldown: ['You have no shots left. One recharges every 20 minutes.', 'No te quedan disparos. Se carga uno cada 20 minutos.'],
   out_of_bounds: ["That square isn't in the sea.", 'Esa casilla no está en el mar.'],
   already_shot: ['That square was already hit. Pick another.', 'Esa casilla ya fue disparada. Elige otra.'],
   already_moved: ['You already moved today.', 'Ya te moviste hoy.'],
@@ -71,7 +72,7 @@ const call = async <T>(path: string, body?: object): Promise<T> => {
 
 export const getState = () => call<StateResponse>('/state');
 export const join = (request: JoinRequest) => call<JoinResponse>('/join', request);
-export const shoot = (request: CellRequest) => call<ShootResponse>('/shoot', request);
+export const shoot = (request: ShootRequest) => call<ShootResponse>('/shoot', request);
 export const spy = (request: CellRequest) => call<SpyResponse>('/spy', request);
 export const move = (request: CellRequest) => call<MoveResponse>('/move', request);
 export const saveShip = (request: ShipRequest) => call<ShipResponse>('/ship', request);

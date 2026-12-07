@@ -466,7 +466,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     renderPanel();
     try {
       if (me.alive) {
-        const response = await act.shoot(cell);
+        // Provisional: el termómetro de puntería llega en el siguiente cambio.
+        const response = await act.shoot({ ...cell, damage: 3 });
         await sea.play({ kind: 'shot', cells: response.cells });
         selected = null;
         apply(response.state);

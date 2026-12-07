@@ -21,15 +21,17 @@ import type {
   GameState,
   MoveResponse,
   ShipView,
+  ShootRequest,
   ShootResponse,
   SpyResponse,
 } from '../shared/protocol.ts';
+import { MAX_HP, MAX_SHOTS } from '../shared/rules.ts';
 import { DEFAULT_LOOK } from '../shared/ship.ts';
 import { ClientError } from './api.ts';
 import { tr } from './i18n.ts';
 
 export type ActionApi = {
-  shoot: (cell: CellRequest) => Promise<ShootResponse>;
+  shoot: (request: ShootRequest) => Promise<ShootResponse>;
   spy: (cell: CellRequest) => Promise<SpyResponse>;
   move: (cell: CellRequest) => Promise<MoveResponse>;
 };
@@ -121,14 +123,15 @@ const toState = (practice: Practice, ship: ShipView | null): GameState => {
       alive: mine.alive,
       actionReady: true,
       nextActionAt: now,
-      hp: mine.alive ? 15 : 0,
-      maxHp: 15,
-      shots: 3,
-      maxShots: 3,
-      damageDealt: 0,
+      hp: mine.alive ? mine.hp : 0,
+      maxHp: MAX_HP,
+      // En la práctica no hay recarga: siempre puedes disparar, y los fantasmas contestan después.
+      shots: MAX_SHOTS,
+      maxShots: MAX_SHOTS,
+      damageDealt: practice.damageDealt,
       canMove: mine.alive && open,
       spottedAt: null,
-      sinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'you' && shot.result === 'hit').length,
+      sinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'you' && shot.hp === 0).length,
       spySinks: 0,
       shotShape: 'single',
       spyShape: SCAN_SHAPE,
@@ -143,6 +146,7 @@ const toState = (practice: Practice, ship: ShipView | null): GameState => {
         by: shot.by === 'you' ? 'You' : 'Ally',
         at: now,
         ...(shot.shipName ? { ship: { username: 'Ghost', name: shot.shipName } } : {}),
+        ...(shot.hp !== undefined ? { hp: shot.hp } : {}),
       })),
       spotted: practice.spotted
         .map((cell) => ({ cell, ship: practice.enemies.find((enemy) => enemy.cell.x === cell.x && enemy.cell.y === cell.y) }))
@@ -162,8 +166,11 @@ const toState = (practice: Practice, ship: ShipView | null): GameState => {
         result: shot.result,
         by: 'Ghost',
         at: now,
+        ...(shot.hp !== undefined ? { hp: shot.hp } : {}),
       })),
-      allies: practice.mine.slice(1).map((ally) => ({ x: ally.cell.x, y: ally.cell.y, alive: ally.alive, hp: ally.alive ? 15 : 0 })),
+      allies: practice.mine
+        .slice(1)
+        .map((ally) => ({ x: ally.cell.x, y: ally.cell.y, alive: ally.alive, hp: ally.alive ? ally.hp : 0 })),
     },
     result: null,
   };
@@ -181,15 +188,26 @@ export const startPractice = (ship: ShipView | null): PracticeSession => {
   return {
     state,
     api: {
-      shoot: async (cell) => {
+      shoot: async ({ damage, ...cell }) => {
         try {
-          const shot = playerShoot(practice, cell);
+          const shot = playerShoot(practice, cell, damage);
           if (!outcomeOf(practice)) ghostTurn(practice, Math.random);
           return {
             type: 'shoot',
-            cells: [{ x: shot.x, y: shot.y, result: shot.result }],
+            cells: [
+              {
+                x: shot.x,
+                y: shot.y,
+                result: shot.result,
+                ...(shot.damage !== undefined ? { damage: shot.damage } : {}),
+                ...(shot.hp !== undefined ? { hp: shot.hp } : {}),
+              },
+            ],
             skipped: 0,
-            sunk: shot.shipName ? [{ username: 'Ghost', shipName: shot.shipName, x: shot.x, y: shot.y }] : [],
+            sunk:
+              shot.hp === 0 && shot.shipName
+                ? [{ username: 'Ghost', shipName: shot.shipName, x: shot.x, y: shot.y }]
+                : [],
             nextActionAt: Date.now(),
             battleOver: outcomeOf(practice),
             state: state(),
@@ -230,8 +248,8 @@ export const startPractice = (ship: ShipView | null): PracticeSession => {
     },
     summary: () => ({
       outcome: outcomeOf(practice),
-      yourSinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'you' && shot.result === 'hit').length,
-      teamSinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'ally' && shot.result === 'hit').length,
+      yourSinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'you' && shot.hp === 0).length,
+      teamSinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'ally' && shot.hp === 0).length,
       enemySunk: practice.enemies.filter((enemy) => !enemy.alive).length,
       mineSunk: practice.mine.filter((ally) => !ally.alive).length,
     }),
