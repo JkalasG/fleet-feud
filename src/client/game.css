@@ -1581,8 +1581,8 @@ body {
   filter: saturate(0.5);
 }
 
-/* Pantallas bajas (móvil apaisado): tubo más fino y números más pequeños. */
-@media (max-height: 520px) {
+/* Pantallas bajas o estrechas: tubo más fino y números más pequeños. */
+@media (max-height: 520px), (max-width: 640px) {
   .thermo {
     left: 8px;
     width: 36px;
@@ -1809,5 +1809,136 @@ body {
     right: 2px;
     width: 6px;
     height: 6px;
+  }
+}
+
+/* ---- Móvil en vertical: todo más ajustado para que el mar tenga la mayor altura posible ---- */
+@media (orientation: portrait) {
+  .app {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .topbar,
+  .arena {
+    gap: 6px;
+  }
+
+  .score {
+    padding: 5px 10px 7px;
+  }
+
+  .score-bar {
+    height: 6px;
+    margin-top: 4px;
+  }
+
+  .vs {
+    width: 24px;
+    height: 24px;
+  }
+
+  .hud .meta {
+    padding: 4px 10px;
+  }
+
+  .hud .mode-toggle {
+    min-height: 34px;
+    min-width: 36px;
+    padding: 0 8px;
+  }
+
+  /* Vida y disparos en una fila baja: la vida en línea con su barra y los proyectiles algo más pequeños. */
+  .fire-stats {
+    gap: 6px;
+  }
+
+  .vital {
+    padding: 4px 10px;
+    border-radius: 14px;
+  }
+
+  .vital-hp {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .vital-hp .vital-main {
+    flex: none;
+  }
+
+  .vital-hp .hp-bar {
+    flex: 1;
+    height: 9px;
+  }
+
+  .vital-label {
+    font-size: 10px;
+  }
+
+  .shot-ball {
+    width: 24px;
+    height: 24px;
+  }
+
+  .shot-ball.charging::before {
+    inset: 3px;
+  }
+
+  .fire-panel .fire {
+    min-height: 46px;
+    font-size: 16px;
+  }
+
+  /* Tarjeta del barco: nombre y estado en la misma línea. */
+  .ship-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 2px 10px;
+    padding: 8px 10px;
+  }
+
+  .ship-card > :nth-child(2) {
+    text-align: right;
+  }
+
+  .ship-card .moves,
+  .ship-card .row {
+    grid-column: 1 / -1;
+  }
+
+  .ship-card .moves {
+    font-size: 12px;
+  }
+
+  .ship-card .row {
+    margin-top: 2px;
+    gap: 6px;
+  }
+
+  .ship-card .row .fire,
+  .ship-card .row button.secondary {
+    min-height: 42px;
+  }
+}
+
+/* Pantallas estrechas: el termómetro deja de tapar el borde del mar y pasa a ser una columna a su izquierda. */
+@media (max-width: 640px) {
+  .seas {
+    gap: 10px;
+  }
+
+  .thermo {
+    position: relative;
+    order: -1;
+    left: auto;
+    top: auto;
+    bottom: auto;
+    flex: none;
+    align-self: stretch;
+    height: auto;
+    margin: 0;
   }
 }
