@@ -475,8 +475,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   let autoFit = true;
   const fitView = (): void => {
     autoFit = true;
-    // En el mar enemigo la cámara baja un poco para que se vea tu barco, que espera delante del tablero.
-    target.set(size / 2, 0, size / 2 + (data !== null && data.gunner !== null ? 1.7 : 0));
+    // La cámara baja un poco para que se vean las letras del borde de delante y, en el mar enemigo, tu barco, que espera
+    // delante del tablero.
+    target.set(size / 2, 0, size / 2 + (data !== null && data.gunner !== null ? 1.7 : 0.7));
     // Distancia para que quepa todo el mar según el ancho disponible (aspecto de la pantalla).
     const half = Math.tan((camera.fov * Math.PI) / 360);
     const byWidth = (size * 0.54) / (half * Math.max(0.5, camera.aspect));

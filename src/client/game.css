@@ -613,40 +613,154 @@ body {
   flex: 1;
 }
 
-/* El mar ocupa todo el hueco; el tiempo y los botones flotan encima (como el HUD de un juego). */
-.stage {
+/* Los dos mares a la vez, juntos en un solo marco y separados por una línea: de lado en pantallas anchas y uno sobre
+   otro en las verticales. Debajo van los paneles: el del disparo bajo el mar enemigo y el del barco bajo el propio. */
+.arena {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.seas {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 2px solid rgba(233, 247, 242, 0.24);
+  background: radial-gradient(90% 90% at 50% 30%, #0f4a57, var(--sea-deep));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+/* La línea que separa los dos mares. */
+.pane + .pane {
+  border-left: 2px solid rgba(233, 247, 242, 0.5);
+}
+
+/* El marco es el de los dos juntos: cada mar va sin borde ni esquinas redondeadas propias. */
+.pane .scene-wrap,
+.pane .board-wrap {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.pane .board-wrap {
+  background: none;
+}
+
+/* Sin jugador en la batalla solo hay un panel (los resultados), pegado abajo. */
+.arena.solo {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+@media (orientation: portrait) {
+  .arena {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    gap: 8px;
+  }
+
+  .seas {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .pane + .pane {
+    border-left: 0;
+    border-top: 2px solid rgba(233, 247, 242, 0.5);
+  }
+}
+
+.pane {
   position: relative;
   display: flex;
-  flex: 1;
+  min-width: 0;
   min-height: 0;
 }
 
-.stage > .sea-host {
+.pane > .sea-host {
   flex: 1;
   min-width: 0;
 }
 
-.stage.flat {
-  padding-top: 56px;
-}
-
-.hud {
+.pane-title {
   position: absolute;
   z-index: 3;
-  top: 10px;
-  left: 10px;
-  right: 10px;
+  top: 8px;
+  left: 8px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(4, 26, 36, 0.72);
+  border: 1px solid rgba(233, 247, 242, 0.3);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
   pointer-events: none;
 }
 
-.hud > * {
-  pointer-events: auto;
+.pane-title.enemy {
+  border-color: rgba(255, 210, 63, 0.7);
 }
 
-.hud > .spacer {
-  pointer-events: none;
+.pane-title.mine {
+  border-color: rgba(92, 200, 255, 0.7);
 }
 
+/* El tablero 2D deja arriba el hueco del rótulo del mar (si no, taparía la fila de letras). */
+.pane .board-wrap {
+  margin-top: 34px;
+}
+
+/* Con dos mares, los controles de cámara se hacen pequeños y suben a la esquina de arriba (abajo tapaban las letras). */
+.pane .sea-controls {
+  top: 6px;
+  right: 6px;
+  left: auto;
+  bottom: auto;
+  flex-direction: row;
+  gap: 4px;
+}
+
+.pane .sea-controls button {
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+
+.pane .minimap {
+  top: 44px;
+  right: 6px;
+  bottom: auto;
+  width: 72px;
+  height: 72px;
+}
+
+/* El botón de disparo ocupa la altura de la fila (la del panel del barco, que es más alto). */
+.fire-panel .fire {
+  flex: 1;
+}
+
+@media (orientation: portrait) {
+  .pane .minimap {
+    display: none;
+  }
+
+  .fire-panel .fire {
+    min-height: 52px;
+    font-size: 17px;
+  }
+}
+
+/* El tiempo y los botones van en una fila sobre los mares. */
 .hud .meta,
 .hud .pill,
 .hud .mode-toggle {
@@ -675,13 +789,18 @@ body {
 .ship-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 4px;
+  padding: 10px 12px;
   border-radius: 18px;
   background: var(--glass);
   border: 1px solid var(--edge-strong);
   box-shadow: var(--lift);
-  font-size: 15px;
+  font-size: 14px;
+}
+
+.ship-card .moves {
+  color: var(--text-dim);
+  font-size: 13px;
 }
 
 .ship-card .row {
@@ -691,16 +810,20 @@ body {
 }
 
 /* En el panel del barco los botones comparten fila: letra algo menor para que no se partan en dos líneas. */
+.ship-card .row {
+  margin-top: 4px;
+}
+
 .ship-card .row .fire {
-  min-height: 52px;
+  min-height: 46px;
   padding: 0 10px;
-  font-size: 16px;
+  font-size: 15px;
   letter-spacing: 0;
 }
 
 .ship-card .row button.secondary {
-  min-height: 52px;
-  font-size: 16px;
+  min-height: 46px;
+  font-size: 15px;
 }
 
 .ship-card .danger {
