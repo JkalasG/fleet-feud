@@ -1,6 +1,7 @@
 // Acciones reales sobre Reddit para el ciclo diario.
 import { context, reddit } from '@devvit/web/server';
 import type { RedditActions } from './daily.ts';
+import { howToComment } from './howto.ts';
 
 const isPostId = (id: string): id is `t3_${string}` => id.startsWith('t3_');
 
@@ -9,6 +10,13 @@ export const liveReddit: RedditActions = {
     const post = await reddit.submitCustomPost({
       title: `⚓ Fleet Feud: ${poll.emojiA} ${poll.question} ${poll.emojiB}`,
     });
+    // Las reglas en un comentario fijado ayudan a quien llega sin saber jugar. Si falla, el post sigue valiendo.
+    try {
+      const help = await reddit.submitComment({ id: post.id, text: howToComment(), runAs: 'APP' });
+      await help.distinguish(true);
+    } catch (error) {
+      console.error('No se pudo publicar o fijar el comentario de ayuda:', error);
+    }
     return { id: post.id };
   },
   postComment: async (postId, text) => {
