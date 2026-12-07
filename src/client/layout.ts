@@ -1,7 +1,7 @@
 // Disposición de los dos mares en un único mapa: el enemigo (donde se apunta) y el propio (donde se mueve el barco).
 // Van en el mismo mar, separados por una línea: de lado en pantallas anchas y uno sobre otro en las verticales.
 
-/** `x`: uno al lado del otro (enemigo a la izquierda). `z`: uno sobre otro (el propio arriba y el enemigo delante). */
+/** `x`: uno al lado del otro (el aliado a la izquierda y el enemigo a la derecha). `z`: uno sobre otro (el aliado arriba y el enemigo delante). */
 export type Split = 'x' | 'z';
 
 /** Un tablero dentro del mapa: su tamaño y la esquina noroeste (x hacia el este, z hacia el sur). */
@@ -29,10 +29,10 @@ export const seaLayout = (enemySize: number, mineSize: number, split: Split): Se
   const centered = (size: number): number => Math.floor((biggest - size) / 2);
   if (split === 'x') {
     return {
-      enemy: { size: enemySize, x: 0, z: centered(enemySize) },
-      mine: { size: mineSize, x: enemySize + BOARD_GAP, z: centered(mineSize) },
+      mine: { size: mineSize, x: 0, z: centered(mineSize) },
+      enemy: { size: enemySize, x: mineSize + BOARD_GAP, z: centered(enemySize) },
       split,
-      width: enemySize + BOARD_GAP + mineSize,
+      width: mineSize + BOARD_GAP + enemySize,
       depth: biggest,
     };
   }
@@ -46,6 +46,5 @@ export const seaLayout = (enemySize: number, mineSize: number, split: Split): Se
   };
 };
 
-/** Punto medio de la línea que separa los dos tableros (x en `x`, z en `z`). */
-export const dividerAt = (layout: SeaLayout): number =>
-  layout.split === 'x' ? layout.enemy.size + BOARD_GAP / 2 : layout.mine.size + BOARD_GAP / 2;
+/** Punto medio de la línea que separa los dos tableros (x en `x`, z en `z`): el aliado va primero en los dos casos. */
+export const dividerAt = (layout: SeaLayout): number => layout.mine.size + BOARD_GAP / 2;

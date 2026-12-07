@@ -560,8 +560,8 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
     }
 
   };
-  buildBoard(layout.enemy, layout.split === 'x' ? 'east' : 'north');
-  buildBoard(layout.mine, layout.split === 'x' ? 'west' : 'south');
+  buildBoard(layout.enemy, layout.split === 'x' ? 'west' : 'north');
+  buildBoard(layout.mine, layout.split === 'x' ? 'east' : 'south');
 
   // Boyas: dos sueltas junto al marco de piedra, o una sola cuerda con boyas rodeando los dos tableros juntos.
   {

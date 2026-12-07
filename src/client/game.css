@@ -636,6 +636,15 @@ body {
   min-width: 0;
 }
 
+/* Debajo de cada mar, su panel: el del barco bajo el aliado (izquierda) y el del disparo bajo el enemigo (derecha). */
+.ship-panel {
+  order: 1;
+}
+
+.fire-panel {
+  order: 2;
+}
+
 /* Sin jugador en la batalla solo hay un panel (los resultados), pegado abajo. */
 .arena.solo {
   display: flex;
@@ -648,6 +657,15 @@ body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto auto;
     gap: 8px;
+  }
+
+  /* Uno sobre otro, el panel de disparo queda más cerca del mar enemigo (el de abajo). */
+  .fire-panel {
+    order: 1;
+  }
+
+  .ship-panel {
+    order: 2;
   }
 }
 
@@ -688,12 +706,12 @@ body {
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
 }
 
-/* Igual que en 3D, el propio queda arriba y el enemigo abajo cuando van uno sobre otro. */
-.duel2d[data-split='z'] > :first-child {
+/* Igual que en 3D: el aliado a la izquierda (o arriba) y el enemigo a la derecha (o abajo). */
+.duel2d > :first-child {
   order: 3;
 }
 
-.duel2d[data-split='z'] > .duel2d-divider {
+.duel2d > .duel2d-divider {
   order: 2;
 }
 
