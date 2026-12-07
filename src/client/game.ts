@@ -3,6 +3,7 @@ import { ClientError, errorText, getState, join, saveShip } from './api.ts';
 import { context } from '@devvit/web/client';
 import { el, toast } from './dom.ts';
 import { onLangChange, tr } from './i18n.ts';
+import { icon } from './icons.ts';
 import { createPlay, type Play } from './play.ts';
 import { renderPoll } from './poll.ts';
 import { startPractice, type PracticeSession } from './practice.ts';
@@ -40,7 +41,7 @@ const fail = (error: unknown): void => {
   if (error instanceof ClientError && error.code === 'banned') {
     play?.dispose();
     play = null;
-    show(el('div', 'center-state', el('h2', '', '🚫'), el('p', 'hint', errorText(error))));
+    show(el('div', 'center-state', el('h2', 'big-icon', icon('ban')), el('p', 'hint', errorText(error))));
     return;
   }
   toast(errorText(error));
@@ -50,7 +51,7 @@ const loading = (): HTMLElement =>
   el(
     'div',
     'center-state',
-    el('div', 'waves', el('span', '', '🌊'), el('span', '', '⚓'), el('span', '', '🌊')),
+    el('div', 'waves', el('span', '', icon('waves')), el('span', '', icon('anchor')), el('span', '', icon('waves'))),
     el('p', 'hint', tr('Loading the fleet…', 'Cargando la flota…'))
   );
 
@@ -77,7 +78,7 @@ const openShipyard = (): void => {
           setFlag('ship-built');
           closeOverlay();
           if (response.state) apply(response.state);
-          toast(tr('⚓ Ship launched!', '⚓ ¡Barco botado!'));
+          toast(tr('Ship launched!', '¡Barco botado!'), 'anchor');
           return true;
         } catch (error) {
           fail(error);

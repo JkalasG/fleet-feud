@@ -2,14 +2,15 @@
 import { getLeaderboard } from './api.ts';
 import { el, toast } from './dom.ts';
 import { tr } from './i18n.ts';
+import { icon, labeled, sideMark, type IconName } from './icons.ts';
 import type { GameState, LeaderTab, Leaderboard } from '../shared/protocol.ts';
 
 type TabName = 'gunners' | 'spies' | 'survivors';
 
-const TABS = (): { name: TabName; label: string; unit: string }[] => [
-  { name: 'gunners', label: tr('💥 Gunners', '💥 Artilleros'), unit: 'sunk' },
-  { name: 'spies', label: tr('🕵️ Spies', '🕵️ Espías'), unit: 'sunk' },
-  { name: 'survivors', label: tr('🟢 Survivors', '🟢 Supervivientes'), unit: '' },
+const TABS = (): { name: TabName; symbol: IconName; label: string; unit: string }[] => [
+  { name: 'gunners', symbol: 'crosshair', label: tr('Gunners', 'Artilleros'), unit: 'sunk' },
+  { name: 'spies', symbol: 'scan-eye', label: tr('Spies', 'Espías'), unit: 'sunk' },
+  { name: 'survivors', symbol: 'circle-check', label: tr('Survivors', 'Supervivientes'), unit: '' },
 ];
 
 const row = (entry: LeaderTab['rows'][number], unit: string, first: boolean): HTMLElement =>
@@ -20,11 +21,11 @@ const row = (entry: LeaderTab['rows'][number], unit: string, first: boolean): HT
     el(
       'span',
       'who',
-      el('strong', '', `${entry.side === 'A' ? '▲' : '●'} u/${entry.username}`),
+      el('strong', '', sideMark(entry.side), `u/${entry.username}`),
       el('small', '', entry.shipName),
-      first && unit === 'sunk' ? el('small', 'admiral', tr('⚓ Admiral of the day', '⚓ Almirante del día')) : ''
+      first && unit === 'sunk' ? el('small', 'admiral', labeled('anchor', tr('Admiral of the day', 'Almirante del día'))) : ''
     ),
-    el('span', 'score', unit ? `${entry.score}` : '🟢')
+    el('span', 'score', unit ? `${entry.score}` : icon('circle-check'))
   );
 
 export const showLeaderboard = (state: GameState): void => {
@@ -53,7 +54,7 @@ export const showLeaderboard = (state: GameState): void => {
 
   const tabs = el('div', 'tabs');
   for (const tab of TABS()) {
-    const button = el('button', 'tab', tab.label);
+    const button = el('button', 'tab', labeled(tab.symbol, tab.label));
     button.addEventListener('click', () => {
       current = tab.name;
       render();

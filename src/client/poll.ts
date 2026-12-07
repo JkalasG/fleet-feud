@@ -4,6 +4,7 @@ import type { GameState } from '../shared/protocol.ts';
 import type { Side } from '../shared/victory.ts';
 import { el, formatTimeLeft } from './dom.ts';
 import { langButton, tr } from './i18n.ts';
+import { labeled, sideMark } from './icons.ts';
 
 type PollOptions = {
   state: GameState;
@@ -26,17 +27,16 @@ export const renderPoll = ({ state, onJoin, canPlay, onPractice }: PollOptions):
     const count = isA ? battle.countA : battle.countB;
     const other = isA ? battle.countB : battle.countA;
     const bonus = bonusForSide(count, other);
-    const symbol = isA ? '▲' : '●';
     const name = isA ? battle.optionA : battle.optionB;
     const node = el(
       'button',
       `card ${isA ? 'a' : 'b'}`,
       el('span', 'symbol', isA ? battle.emojiA : battle.emojiB),
-      el('span', 'name', `${symbol} ${name}`),
+      el('span', 'name', sideMark(side), name),
       el('span', 'count', tr(`${count} ${count === 1 ? 'ship' : 'ships'}`, `${count} ${count === 1 ? 'barco' : 'barcos'}`))
     );
     if (bonus.shot !== 'single') {
-      node.append(el('span', 'pill underdog', tr('⚡ Underdog bonus', '⚡ Bonus de menos votados')));
+      node.append(labeled('zap', tr('Underdog bonus', 'Bonus de menos votados'), 'pill underdog'));
     }
     return node;
   };
@@ -51,7 +51,7 @@ export const renderPoll = ({ state, onJoin, canPlay, onPractice }: PollOptions):
     cardA.classList.toggle('selected', side === 'A');
     cardB.classList.toggle('selected', side === 'B');
     const name = side === 'A' ? battle.optionA : battle.optionB;
-    confirm.textContent = tr(`Join ${name} ${side === 'A' ? '▲' : '●'}`, `Unirme a ${name} ${side === 'A' ? '▲' : '●'}`);
+    confirm.replaceChildren(el('span', 'with-icon', tr(`Join ${name}`, `Unirme a ${name}`), sideMark(side, 'after')));
     confirm.className = `fire ${side === 'A' ? 'a' : 'b'}`;
     confirm.disabled = false;
   };
@@ -68,7 +68,7 @@ export const renderPoll = ({ state, onJoin, canPlay, onPractice }: PollOptions):
     }
   });
 
-  const solo = el('button', 'secondary', tr('👻 Practice solo vs ghosts', '👻 Practicar solo contra fantasmas'));
+  const solo = el('button', 'secondary', labeled('ghost', tr('Practice solo vs ghosts', 'Practicar solo contra fantasmas')));
   solo.addEventListener('click', onPractice);
 
   return el(
@@ -77,7 +77,7 @@ export const renderPoll = ({ state, onJoin, canPlay, onPractice }: PollOptions):
     el(
       'div',
       'header',
-      el('span', '', '⚓ FLEET FEUD'),
+      labeled('anchor', 'FLEET FEUD'),
       el('span', 'meta', tr(`Battle ${battle.day} · ${formatTimeLeft(battle.endsAt - now)} left`, `Batalla ${battle.day} · quedan ${formatTimeLeft(battle.endsAt - now)}`)),
       langButton()
     ),

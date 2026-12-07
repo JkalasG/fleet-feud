@@ -83,6 +83,48 @@ button.secondary:active:not(:disabled) {
   transform: translateY(1px);
 }
 
+/* ---- Iconos vectoriales: toman el color y el tamaño del texto ---- */
+.icon {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+}
+
+.icon.solid {
+  fill: currentColor;
+}
+
+/* Marca de bando (triángulo / círculo) junto a un nombre. */
+.side-mark {
+  width: 0.8em;
+  height: 0.8em;
+  vertical-align: -0.02em;
+}
+
+.side-mark.before {
+  margin-right: 0.4em;
+}
+
+.side-mark.after {
+  margin-left: 0.4em;
+}
+
+.with-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+}
+
+.toast .icon {
+  margin-right: 0.5em;
+}
+
+.pill.with-icon {
+  display: inline-flex;
+}
+
 .pill {
   display: inline-block;
   padding: 5px 12px;

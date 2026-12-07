@@ -39,13 +39,14 @@ import {
 import { cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { tr } from './i18n.ts';
+import { icon, type IconName } from './icons.ts';
 import { createScenery, type Scenery } from './scenery.ts';
 import { buildShipGeometries } from './shipModel.ts';
 import { seaLayout, splitFor, type BoardSlot, type SeaLayout, type Split } from './layout.ts';
 import {
   SHIP_COLORS,
   SIDE_COLORS,
-  tagColor,
+  fillTag,
   type BoardData,
   type BoardKey,
   type Duel,
@@ -294,7 +295,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   const callouts: Callout[] = [];
   const CALLOUT_MS = 2200;
   const showCallout = (at: Vector3, text: string, tone: 'water' | 'hit'): void => {
-    const node = el('div', `shot-callout ${tone}`, text);
+    const node = el('div', `shot-callout ${tone}`, icon(tone === 'hit' ? 'flame' : 'droplet'), text);
     wrap.append(node);
     callouts.push({ node, at: at.clone(), start: performance.now() });
     requestLoop();
@@ -985,8 +986,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   minimap.addEventListener('pointerdown', onMinimap);
 
   // Controles táctiles de la cámara: acercar, alejar y encuadrar todo el mar.
-  const control = (label: string, name: string, action: () => void): HTMLButtonElement => {
-    const button = el('button', 'secondary', label);
+  const control = (symbol: IconName, name: string, action: () => void): HTMLButtonElement => {
+    const button = el('button', 'secondary', icon(symbol));
     button.setAttribute('aria-label', name);
     button.addEventListener('click', action);
     return button;
@@ -995,17 +996,17 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     el(
       'div',
       'sea-controls',
-      control('＋', 'Zoom in', () => {
+      control('plus', 'Zoom in', () => {
         autoFit = false;
         distance *= 0.75;
         placeCamera();
       }),
-      control('－', 'Zoom out', () => {
+      control('minus', 'Zoom out', () => {
         autoFit = false;
         distance /= 0.75;
         placeCamera();
       }),
-      control('⌖', 'Fit view', fitView)
+      control('locate-fixed', 'Fit view', fitView)
     )
   );
 
@@ -1099,11 +1100,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     if (!duel) return;
     enemy.draw(duel.enemy);
     mine.draw(duel.mine);
-    for (const tag of tags) {
-      const data = duel[tag.board.key];
-      tag.node.textContent = data.title;
-      tag.node.style.setProperty('--tag', tagColor(tag.board.key, data.side));
-    }
+    for (const tag of tags) fillTag(tag.node, tag.board.key, duel[tag.board.key]);
     refreshAim();
     drawMinimap();
     requestLoop();
@@ -1167,10 +1164,10 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     const verdict = (): string => {
       if (hits > 0) {
         return single
-          ? `💥 ${tr('Hit!', '¡Impacto!')} · ${single}`
-          : `💥 ${hits} ${tr(hits === 1 ? 'hit' : 'hits', hits === 1 ? 'impacto' : 'impactos')}`;
+          ? `${tr('Hit!', '¡Impacto!')} · ${single}`
+          : `${hits} ${tr(hits === 1 ? 'hit' : 'hits', hits === 1 ? 'impacto' : 'impactos')}`;
       }
-      return single ? `💧 ${tr('Miss', 'Agua')} · ${single}` : `💧 ${tr('Miss', 'Agua')}`;
+      return single ? `${tr('Miss', 'Agua')} · ${single}` : tr('Miss', 'Agua');
     };
     const landed = new Set<number>();
     let fired = false;

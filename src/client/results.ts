@@ -5,6 +5,7 @@ import { RANKS, rankForXp } from '../shared/progression.ts';
 import { piecesUnlockedAt } from '../shared/ship.ts';
 import { el, formatClock, toast } from './dom.ts';
 import { rankName, tr, unlockedName } from './i18n.ts';
+import { labeled, sideMark } from './icons.ts';
 import { showLeaderboard } from './leaderboard.ts';
 
 const postUrl = (): string | null =>
@@ -36,7 +37,7 @@ const nextBattleText = (state: GameState, offset: number): string => {
     : tr('A new battle is starting…', 'Empieza una nueva batalla…');
 };
 
-const stat = (label: string, value: string): HTMLElement =>
+const stat = (label: HTMLElement, value: string): HTMLElement =>
   el('div', 'stat', el('span', '', label), el('strong', '', value));
 
 export const showResults = (state: GameState): void => {
@@ -45,14 +46,14 @@ export const showResults = (state: GameState): void => {
   const offset = state.now - Date.now();
 
   const title = !closed
-    ? tr('⚓ Battle in progress', '⚓ Batalla en curso')
+    ? labeled('anchor', tr('Battle in progress', 'Batalla en curso'))
     : battle.winner === 'draw'
-      ? tr('🤝 DRAW', '🤝 EMPATE')
+      ? labeled('handshake', tr('DRAW', 'EMPATE'))
       : result
         ? result.won
-          ? tr('🏆 VICTORY!', '🏆 ¡VICTORIA!')
-          : tr('⚓ DEFEAT', '⚓ DERROTA')
-        : tr('🏁 Battle over', '🏁 Batalla terminada');
+          ? labeled('trophy', tr('VICTORY!', '¡VICTORIA!'))
+          : labeled('anchor', tr('DEFEAT', 'DERROTA'))
+        : labeled('flag', tr('Battle over', 'Batalla terminada'));
 
   const sinks = result?.sinks ?? me?.sinks ?? 0;
   const scans = result?.spySinks ?? me?.spySinks ?? 0;
@@ -66,9 +67,9 @@ export const showResults = (state: GameState): void => {
     el(
       'div',
       'versus-line',
-      el('span', 'a', `▲ ${battle.optionA} ${battle.percentA}%`),
+      el('span', 'a', sideMark('A'), `${battle.optionA} ${battle.percentA}%`),
       el('span', '', tr('vs', 'vs')),
-      el('span', 'b', `${battle.percentB}% ${battle.optionB} ●`)
+      el('span', 'b', `${battle.percentB}% ${battle.optionB}`, sideMark('B', 'after'))
     )
   );
 
@@ -85,10 +86,10 @@ export const showResults = (state: GameState): void => {
 
     card.append(
       el('p', 'ship-line', `${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level} ${rankName(rank.level)}`),
-      stat(tr('💥 Ships sunk', '💥 Barcos hundidos'), String(sinks)),
-      stat(tr('🕵️ Spy sinkings', '🕵️ Hundidos por espionaje'), String(scans)),
-      stat(tr('🟢 Survived', '🟢 Sobrevivió'), survived ? tr('Yes', 'Sí') : tr('No', 'No')),
-      stat(tr('🔥 Streak', '🔥 Racha'), tr(`${streak} ${streak === 1 ? 'day' : 'days'}`, `${streak} ${streak === 1 ? 'día' : 'días'}`)),
+      stat(labeled('flame', tr('Ships sunk', 'Barcos hundidos')), String(sinks)),
+      stat(labeled('scan-eye', tr('Spy sinkings', 'Hundidos por espionaje')), String(scans)),
+      stat(labeled('circle-check', tr('Survived', 'Sobrevivió')), survived ? tr('Yes', 'Sí') : tr('No', 'No')),
+      stat(labeled('zap', tr('Streak', 'Racha')), tr(`${streak} ${streak === 1 ? 'day' : 'days'}`, `${streak} ${streak === 1 ? 'día' : 'días'}`)),
       el(
         'div',
         'xp',
@@ -104,18 +105,18 @@ export const showResults = (state: GameState): void => {
         el(
           'p',
           'promoted',
-          tr(`🎖️ Promoted to ${rankName(result.level)}!`, `🎖️ ¡Ascendido a ${rankName(result.level)}!`),
+          labeled('medal', tr(`Promoted to ${rankName(result.level)}!`, `¡Ascendido a ${rankName(result.level)}!`)),
           unlocked.length > 0 ? tr(` Unlocked: ${unlocked.join(', ')}`, ` Desbloqueado: ${unlocked.join(', ')}`) : ''
         )
       );
     }
   }
 
-  const comment = el('button', 'fire a', tr('💬 Comment your result', '💬 Comenta tu resultado'));
+  const comment = el('button', 'fire a', labeled('message-circle', tr('Comment your result', 'Comenta tu resultado')));
   comment.hidden = !me;
   comment.addEventListener('click', async () => {
     const copied = await copy(proposedComment(state));
-    toast(copied ? tr('Copied! Paste it in the comments 💬', '¡Copiado! Pégalo en los comentarios 💬') : proposedComment(state));
+    toast(copied ? tr('Copied! Paste it in the comments', '¡Copiado! Pégalo en los comentarios') : proposedComment(state), copied ? 'message-circle' : undefined);
     const url = postUrl();
     if (url) navigateTo(url);
   });

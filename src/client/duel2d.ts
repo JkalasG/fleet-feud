@@ -2,7 +2,7 @@
 import { createBoard } from './board.ts';
 import { el } from './dom.ts';
 import { splitFor } from './layout.ts';
-import { tagColor, type BoardKey, type Duel, type DuelView, type SeaEffect } from './seaView.ts';
+import { fillTag, type BoardKey, type Duel, type DuelView, type SeaEffect } from './seaView.ts';
 import type { Cell } from '../shared/sea.ts';
 
 // Con los dos mares en pantalla cada casilla es más pequeña que con uno solo.
@@ -33,10 +33,8 @@ export const createDuel2d = (onSelect: (board: BoardKey, cell: Cell) => void): D
   return {
     element: frame,
     draw: (duel: Duel) => {
-      enemyTag.textContent = duel.enemy.title;
-      mineTag.textContent = duel.mine.title;
-      enemyTag.style.setProperty('--tag', tagColor('enemy', duel.enemy.side));
-      mineTag.style.setProperty('--tag', tagColor('mine', duel.mine.side));
+      fillTag(enemyTag, 'enemy', duel.enemy);
+      fillTag(mineTag, 'mine', duel.mine);
       enemy.draw(duel.enemy);
       mine.draw(duel.mine);
     },

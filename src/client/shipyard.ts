@@ -3,6 +3,7 @@ import { rankForXp } from '../shared/progression.ts';
 import { checkShipName, MAX_SHIP_NAME, PIECES, type Piece, type ShipLook } from '../shared/ship.ts';
 import { el, toast } from './dom.ts';
 import { langButton, pieceName, tr } from './i18n.ts';
+import { icon, labeled } from './icons.ts';
 import { SHIP_COLORS } from './seaView.ts';
 import { drawShip } from './shipArt.ts';
 
@@ -27,7 +28,7 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
   input.setAttribute('aria-label', tr('Ship name', 'Nombre del barco'));
   const counter = el('span', 'counter');
   const problem = el('p', 'problem');
-  const launch = el('button', 'fire a', tr('⚓ LAUNCH MY SHIP', '⚓ BOTAR MI BARCO'));
+  const launch = el('button', 'fire a', labeled('anchor', tr('LAUNCH MY SHIP', 'BOTAR MI BARCO')));
   const preview = el('canvas', 'ship-preview');
   preview.width = 320;
   preview.height = 190;
@@ -105,10 +106,10 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
 
 const pieceButton = (slot: keyof ShipLook, piece: Piece, unlocked: boolean): HTMLButtonElement => {
   if (slot === 'color') {
-    const swatch = el('button', `swatch${unlocked ? '' : ' locked-swatch'}`, unlocked ? '' : '🔒');
+    const swatch = el('button', `swatch${unlocked ? '' : ' locked-swatch'}`, unlocked ? '' : icon('lock'));
     swatch.style.background = SHIP_COLORS[piece.id] ?? '#ffffff';
     swatch.setAttribute('aria-label', unlocked ? pieceName(piece.label) : `${pieceName(piece.label)} (${tr('locked', 'bloqueado')})`);
     return swatch;
   }
-  return el('button', `piece${unlocked ? '' : ' locked'}`, unlocked ? pieceName(piece.label) : `🔒 ${pieceName(piece.label)}`);
+  return el('button', `piece${unlocked ? '' : ' locked'}`, unlocked ? pieceName(piece.label) : labeled('lock', pieceName(piece.label)));
 };

@@ -1,4 +1,6 @@
 // Ayudas mínimas para construir elementos sin innerHTML (los nombres de barco son texto de usuarios).
+import { icon, type IconName } from './icons.ts';
+
 type Child = Node | string;
 
 export const el = <K extends keyof HTMLElementTagNameMap>(
@@ -12,8 +14,8 @@ export const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 
-export const toast = (message: string): void => {
-  const node = el('div', 'toast', message);
+export const toast = (message: string, symbol?: IconName): void => {
+  const node = el('div', 'toast', ...(symbol ? [icon(symbol)] : []), message);
   document.body.append(node);
   setTimeout(() => node.remove(), 3000);
 };

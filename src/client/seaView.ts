@@ -1,6 +1,7 @@
 // Contrato común del mar: el tablero 2D y la escena 3D lo cumplen, así que se pueden intercambiar.
 import type { Cell } from '../shared/sea.ts';
 import type { Side } from '../shared/victory.ts';
+import { icon } from './icons.ts';
 
 export type Ally = Cell & { alive: boolean };
 
@@ -114,6 +115,12 @@ export const SHIP_COLORS: Record<string, string> = {
 };
 
 export const SIDE_COLORS: Record<Side, string> = { A: '#ff6b57', B: '#5cc8ff' };
+
+/** Rellena el rótulo de un mar: su icono (mira para el enemigo, ancla para el aliado), el texto y el color de su bando. */
+export const fillTag = (node: HTMLElement, key: BoardKey, data: BoardData): void => {
+  node.replaceChildren(icon(key === 'enemy' ? 'crosshair' : 'anchor'), data.title);
+  node.style.setProperty('--tag', tagColor(key, data.side));
+};
 
 /** Color del rótulo de cada mar: el de tu bando para el aliado y el del contrario para el enemigo. */
 export const tagColor = (key: BoardKey, side: Side): string =>

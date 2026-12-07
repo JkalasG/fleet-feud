@@ -79,8 +79,15 @@ body {
   width: 58px;
   height: 58px;
   border-radius: 16px;
+  color: #fff;
   font-size: 28px;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4), 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+
+.map-swatch .icon {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
 }
 
 /* ---- Pantallas estrechas ---- */
@@ -529,6 +536,10 @@ body {
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 
+.shot-callout .icon {
+  margin-right: 0.4em;
+}
+
 .shot-callout.water {
   color: #e8fcff;
   background: linear-gradient(180deg, rgba(23, 110, 140, 0.95), rgba(10, 62, 88, 0.95));
@@ -685,6 +696,9 @@ body {
   letter-spacing: 1px;
   white-space: nowrap;
   pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
 }
 
 /* Plan B en 2D: un solo marco con los dos tableros, de lado o uno sobre otro, separados por una línea. */
@@ -771,6 +785,12 @@ body {
   background: rgba(4, 26, 36, 0.66);
   border: 1px solid rgba(233, 247, 242, 0.3);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.mode-toggle .icon {
+  width: 20px;
+  height: 20px;
+  vertical-align: middle;
 }
 
 .mode-toggle {
@@ -960,6 +980,24 @@ body {
   grid-template-columns: repeat(3, 1fr);
 }
 
+/* Tres pestañas en poco ancho: el icono arriba y el nombre debajo. */
+.leaderboard .tab {
+  min-width: 0;
+  min-height: 58px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+.leaderboard .tab .with-icon {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.leaderboard .tab .icon {
+  width: 20px;
+  height: 20px;
+}
+
 .leader-list {
   display: flex;
   flex-direction: column;
@@ -1049,8 +1087,18 @@ body {
 
 .waves {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   font-size: 34px;
+}
+
+.waves .icon {
+  width: 38px;
+  height: 38px;
+}
+
+.big-icon .icon {
+  width: 56px;
+  height: 56px;
 }
 
 .waves span {

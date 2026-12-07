@@ -3,6 +3,7 @@ import { requestExpandedMode } from '@devvit/web/client';
 import { getState } from './api.ts';
 import { el } from './dom.ts';
 import { tr } from './i18n.ts';
+import { labeled, sideMark } from './icons.ts';
 import type { GameState } from '../shared/protocol.ts';
 
 const root = document.getElementById('root');
@@ -19,39 +20,45 @@ const render = (state: GameState): void => {
   if (barB instanceof HTMLElement) barB.style.width = `${100 - share(battle.countA, battle.countB)}%`;
 
   // Aviso para quien ya juega: te han localizado, o cuánto falta para el siguiente disparo.
-  let note = '';
+  let note: HTMLElement | null = null;
   if (closed) {
+    const won = (name: string): HTMLElement => labeled('trophy', tr(name + ' won', 'Ganó ' + name));
     note =
       battle.winner === 'draw'
-        ? tr('🤝 Draw', '🤝 Empate')
+        ? labeled('handshake', tr('Draw', 'Empate'))
         : battle.winner === 'A'
-          ? tr('🏆 ' + battle.optionA + ' won', '🏆 Ganó ' + battle.optionA)
+          ? won(battle.optionA)
           : battle.winner === 'B'
-            ? tr('🏆 ' + battle.optionB + ' won', '🏆 Ganó ' + battle.optionB)
-            : '';
+            ? won(battle.optionB)
+            : null;
   } else if (me?.alive && me.spottedAt !== null) {
-    note = tr("⚠️ You've been spotted!", '⚠️ ¡Te han localizado!');
+    note = labeled('triangle-alert', tr("You've been spotted!", '¡Te han localizado!'));
   } else if (me) {
     const minutes = Math.max(1, Math.ceil((me.nextActionAt - state.now) / 60000));
     note = me.actionReady
       ? me.alive
-        ? tr('🎯 Ready to fire!', '🎯 ¡Listo para disparar!')
-        : tr('🕵️ Ready to scan!', '🕵️ ¡Listo para escanear!')
-      : tr('⏱ Next ' + (me.alive ? 'shot' : 'scan') + ' in ' + minutes + ' min', '⏱ Próximo ' + (me.alive ? 'disparo' : 'escaneo') + ' en ' + minutes + ' min');
+        ? labeled('crosshair', tr('Ready to fire!', '¡Listo para disparar!'))
+        : labeled('scan-eye', tr('Ready to scan!', '¡Listo para escanear!'))
+      : labeled('timer', tr('Next ' + (me.alive ? 'shot' : 'scan') + ' in ' + minutes + ' min', 'Próximo ' + (me.alive ? 'disparo' : 'escaneo') + ' en ' + minutes + ' min'));
   }
 
-  const label = closed ? tr('See the result', 'Ver el resultado') : me ? tr('⚓ BACK TO BATTLE', '⚓ VOLVER A LA BATALLA') : tr('⚓ PICK A SIDE', '⚓ ELIGE UN BANDO');
-  const button = el('button', '', label);
+  const button = el(
+    'button',
+    '',
+    closed
+      ? tr('See the result', 'Ver el resultado')
+      : labeled('anchor', me ? tr('BACK TO BATTLE', 'VOLVER A LA BATALLA') : tr('PICK A SIDE', 'ELIGE UN BANDO'))
+  );
   button.addEventListener('click', (event) => requestExpandedMode(event, 'game'));
 
   root.replaceChildren(
-    el('h1', 'brand', '⚓ FLEET FEUD'),
+    el('h1', 'brand', labeled('anchor', 'FLEET FEUD')),
     el('p', 'question', battle.question),
     el(
       'div',
       'versus',
-      el('span', 'a', `▲ ${battle.optionA} ${battle.countA}`),
-      el('span', 'b', `${battle.optionB} ${battle.countB} ●`)
+      el('span', 'a', sideMark('A'), `${battle.optionA} ${battle.countA}`),
+      el('span', 'b', `${battle.optionB} ${battle.countB}`, sideMark('B', 'after'))
     ),
     bar,
     el(
@@ -59,7 +66,7 @@ const render = (state: GameState): void => {
       'sunk',
       closed
         ? tr(`Final: ${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% sunk`, `Final: ${battle.optionA} ${battle.percentA}% · ${battle.optionB} ${battle.percentB}% hundido`)
-        : tr(`💥 ${battle.optionA} ${battle.percentA}% sunk · ${battle.optionB} ${battle.percentB}% sunk`, `💥 ${battle.optionA} ${battle.percentA}% hundido · ${battle.optionB} ${battle.percentB}% hundido`)
+        : labeled('flame', tr(`${battle.optionA} ${battle.percentA}% sunk · ${battle.optionB} ${battle.percentB}% sunk`, `${battle.optionA} ${battle.percentA}% hundido · ${battle.optionB} ${battle.percentB}% hundido`))
     ),
     note ? el('p', 'note', note) : '',
     button
