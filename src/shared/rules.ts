@@ -8,6 +8,13 @@ export const MAX_HP = 15;
  * indicador. El centro es el mejor impacto y los extremos, los peores.
  */
 export const DAMAGE_SCALE = [1, 2, 3, 4, 5, 4, 3, 2, 1] as const;
+/**
+ * Altura relativa de cada franja (mismo orden que la escala): las de poco daño son grandes y la del 5, la más
+ * pequeña, así que el golpe fuerte es el más difícil de clavar. El indicador recorre la escala a ritmo constante,
+ * por eso el tamaño de la franja es la probabilidad de caer en ella.
+ */
+export const BAND_SIZES = [10, 8, 6, 5, 4, 5, 6, 8, 10] as const;
+const BAND_TOTAL = BAND_SIZES.reduce((sum, size) => sum + size, 0);
 export const MIN_DAMAGE = 1;
 export const MAX_DAMAGE = 5;
 
@@ -25,12 +32,19 @@ export const isDamage = (value: unknown): value is number =>
 /** Vida que le queda a un barco que ha recibido `taken` puntos de daño. */
 export const hpLeft = (taken: number): number => Math.max(0, MAX_HP - taken);
 
-/** Daño de la franja del termómetro en la posición `position` (0 = arriba del todo, 1 = abajo del todo). */
-export const damageAt = (position: number): number => {
-  const last = DAMAGE_SCALE.length - 1;
-  const index = Math.min(last, Math.max(0, Math.floor(position * DAMAGE_SCALE.length)));
-  return DAMAGE_SCALE[index] ?? MIN_DAMAGE;
+/** Franja del termómetro (posición en `DAMAGE_SCALE`) en la posición `position` (0 = arriba del todo, 1 = abajo). */
+export const bandAt = (position: number): number => {
+  const target = Math.min(1, Math.max(0, position)) * BAND_TOTAL;
+  let edge = 0;
+  for (let index = 0; index < BAND_SIZES.length; index += 1) {
+    edge += BAND_SIZES[index] ?? 0;
+    if (target < edge) return index;
+  }
+  return BAND_SIZES.length - 1;
 };
+
+/** Daño de la franja del termómetro en la posición `position` (0 = arriba del todo, 1 = abajo del todo). */
+export const damageAt = (position: number): number => DAMAGE_SCALE[bandAt(position)] ?? MIN_DAMAGE;
 
 /** Posición del indicador a los `elapsed` ms de empezar a apuntar: baja y sube sin parar (0 arriba, 1 abajo). */
 export const thermometerPosition = (elapsed: number, period: number = THERMOMETER_PERIOD_MS): number => {

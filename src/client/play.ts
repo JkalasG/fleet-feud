@@ -110,7 +110,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   const hud = el('div', 'toolbar hud');
   const banner = el('button', 'banner');
   banner.hidden = true;
-  const seas = el('div', 'seas', sea.element);
+  const seas = el('div', 'seas', sea.element, thermo.element);
   // Debajo de cada mar, su panel: el disparo bajo el enemigo y el barco bajo el propio.
   const firePanel = el('div', 'actions fire-panel');
   const shipPanel = el('div', 'actions ship-panel');
@@ -300,7 +300,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const { me, battle } = state;
     if (battle.status === 'closed' || !me) {
       if (!busy) thermo.setRunning(false);
-      firePanel.classList.remove('armed');
+      thermo.element.hidden = true;
       const results = el('button', 'fire', labeled('trophy', tr('See results', 'Ver resultados')));
       results.addEventListener('click', openResults);
       firePanel.replaceChildren(results);
@@ -309,7 +309,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const rivals = me.side === 'A' ? battle.countB : battle.countA;
     if (rivals === 0) {
       if (!busy) thermo.setRunning(false);
-      firePanel.classList.remove('armed');
+      thermo.element.hidden = true;
       const share = el('button', 'secondary', labeled('link', tr('Share this post', 'Compartir este post')));
       share.addEventListener('click', async () => {
         const url = context.postId
@@ -363,19 +363,19 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     if (spying) {
       // Los espías no apuntan con termómetro: escanean una zona.
       if (!busy) thermo.setRunning(false);
-      firePanel.classList.remove('armed');
+      thermo.element.hidden = true;
       status.className = 'status';
       status.replaceChildren();
       firePanel.replaceChildren(status, actionButton);
       return;
     }
-    // Con el barco a flote: el termómetro a la izquierda y, a su lado, los disparos guardados y el botón. El indicador
-    // corre mientras hay una casilla apuntada y disparos; al pulsar Disparar se queda parado hasta que acabe la jugada.
+    // Con el barco a flote: el termómetro (en el borde izquierdo del mar) corre mientras hay una casilla apuntada y
+    // disparos; al pulsar Disparar se queda parado hasta que acabe la jugada. Aquí, los disparos guardados y el botón.
+    thermo.element.hidden = false;
     if (!busy) thermo.setRunning(me.actionReady && selected !== null);
     status.className = 'status shot-stock';
     status.replaceChildren(...stockLine(me));
-    firePanel.classList.add('armed');
-    firePanel.replaceChildren(thermo.element, el('div', 'fire-body', status, actionButton));
+    firePanel.replaceChildren(status, actionButton);
   };
 
   const renderMinePanel = (): void => {

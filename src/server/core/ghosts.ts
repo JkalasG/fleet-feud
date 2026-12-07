@@ -5,7 +5,7 @@ import type { Ctx } from './context.ts';
 import { getPlayer, joinBattle } from './join.ts';
 import { keys } from './keys.ts';
 import { shoot } from './shoot.ts';
-import { DAMAGE_SCALE } from '../../shared/rules.ts';
+import { damageAt } from '../../shared/rules.ts';
 import { otherSide, type Side } from '../../shared/victory.ts';
 
 const NAMES = ['Kraken', 'Barnacle', 'Mariner', 'Tidewalker', 'Saltbeard', 'Driftwood', 'Corsair', 'Blackpearl'];
@@ -51,7 +51,7 @@ export const ghostsShoot = async (ctx: Ctx, day: string): Promise<void> => {
         day,
         userId,
         cell: { x: Math.floor(ctx.random() * size), y: Math.floor(ctx.random() * size) },
-        damage: DAMAGE_SCALE[Math.floor(ctx.random() * DAMAGE_SCALE.length)] ?? 1,
+        damage: damageAt(ctx.random()),
       });
     } catch {
       // Casilla repetida o espera activa: ese fantasma simplemente no dispara esta hora.

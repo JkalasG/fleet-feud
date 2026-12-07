@@ -1,6 +1,7 @@
-// Termómetro de puntería: un indicador baja y sube sin parar por una escala de 1 a 5 y vuelta a 1. Al disparar se
-// detiene en la franja donde está y ese número es el daño del disparo.
-import { damageAt, DAMAGE_SCALE, thermometerPosition } from '../shared/rules.ts';
+// Termómetro de puntería: un indicador baja y sube sin parar por una escala de franjas (1 a 5 y vuelta a 1). Al
+// disparar se detiene en la franja donde está y ese número es el daño del disparo. Las franjas de poco daño son
+// grandes y la del 5, la más pequeña.
+import { BAND_SIZES, bandAt, damageAt, DAMAGE_SCALE, thermometerPosition } from '../shared/rules.ts';
 import { el } from './dom.ts';
 
 export type Thermometer = {
@@ -17,14 +18,16 @@ export type Thermometer = {
 type Mode = 'idle' | 'running' | 'locked';
 
 export const createThermometer = (): Thermometer => {
-  const segments = DAMAGE_SCALE.map((damage) => {
+  const segments = DAMAGE_SCALE.map((damage, index) => {
     const segment = el('span', 'thermo-seg', String(damage));
     segment.dataset.damage = String(damage);
+    // El alto de la franja es su tamaño en las reglas.
+    segment.style.flexGrow = String(BAND_SIZES[index] ?? 1);
     return segment;
   });
   const scale = el('div', 'thermo-scale', ...segments);
   const mark = el('i', 'thermo-mark');
-  const element = el('div', 'thermo', scale, mark);
+  const element = el('div', 'thermo', el('div', 'thermo-track', scale, mark));
   element.setAttribute('aria-hidden', 'true');
   element.dataset.mode = 'idle';
 
@@ -40,7 +43,7 @@ export const createThermometer = (): Thermometer => {
 
   const paint = (position: number): void => {
     mark.style.setProperty('--pos', String(position));
-    const index = Math.min(DAMAGE_SCALE.length - 1, Math.max(0, Math.floor(position * DAMAGE_SCALE.length)));
+    const index = bandAt(position);
     if (index === lit) return;
     segments[lit]?.classList.remove('on');
     segments[index]?.classList.add('on');

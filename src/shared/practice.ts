@@ -1,7 +1,7 @@
 // Modo práctica: tú y 4 fantasmas aliados contra 5 fantasmas enemigos, por turnos y sin esperas.
 // Mismas reglas de combate que la partida real (vida, daño de 1 a 5), pero sin recarga de disparos.
 // Motor puro (sin red ni DOM) para poder probarlo con Node. Nada de esto toca al servidor.
-import { DAMAGE_SCALE, isDamage, MAX_HP } from './rules.ts';
+import { damageAt, isDamage, MAX_HP } from './rules.ts';
 import { areaCells, cellKey, inBounds, MIN_SEA_SIZE, type Cell } from './sea.ts';
 
 /** El mismo tamaño mínimo que la partida real. */
@@ -231,9 +231,8 @@ const openCells = (shots: PracticeShot[], size: number): Cell[] => {
 const choose = <T>(items: T[], random: () => number): T | undefined =>
   items[Math.floor(random() * items.length)];
 
-/** Daño de un fantasma: cae en una franja cualquiera del termómetro. */
-const ghostDamage = (random: () => number): number =>
-  DAMAGE_SCALE[Math.floor(random() * DAMAGE_SCALE.length)] ?? 1;
+/** Daño de un fantasma: donde se pararía el indicador del termómetro en un instante al azar. */
+const ghostDamage = (random: () => number): number => damageAt(random());
 
 /**
  * Turno de los fantasmas: cada aliado vivo dispara al mar enemigo (primero los barcos tocados y los descubiertos)

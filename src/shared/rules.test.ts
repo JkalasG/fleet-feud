@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BAND_SIZES,
+  bandAt,
   damageAt,
   DAMAGE_SCALE,
   hpLeft,
@@ -36,9 +38,32 @@ test('solo valen daños enteros de 1 a 5', () => {
   }
 });
 
-test('cada franja del termómetro da su número, de arriba abajo', () => {
-  const middle = (index: number): number => (index + 0.5) / DAMAGE_SCALE.length;
-  DAMAGE_SCALE.forEach((expected, index) => assert.equal(damageAt(middle(index)), expected));
+test('las franjas del termómetro son más grandes cuanto menos daño dan', () => {
+  assert.equal(BAND_SIZES.length, DAMAGE_SCALE.length);
+  const half = (DAMAGE_SCALE.length - 1) / 2;
+  BAND_SIZES.forEach((size, index) => {
+    // Simétrica: arriba y abajo miden lo mismo.
+    assert.equal(size, BAND_SIZES[BAND_SIZES.length - 1 - index]);
+    // Del extremo al centro cada franja es más pequeña (o igual) que la anterior, y la del 5 es la menor.
+    if (index > 0 && index <= half) assert.ok(size <= (BAND_SIZES[index - 1] ?? 0));
+  });
+  assert.equal(Math.min(...BAND_SIZES), BAND_SIZES[half]);
+  assert.equal(Math.max(...BAND_SIZES), BAND_SIZES[0]);
+});
+
+test('cada franja del termómetro da su número, de arriba abajo, según su tamaño', () => {
+  const total = BAND_SIZES.reduce((sum, size) => sum + size, 0);
+  let start = 0;
+  DAMAGE_SCALE.forEach((expected, index) => {
+    const size = BAND_SIZES[index] ?? 0;
+    const middle = (start + size / 2) / total;
+    assert.equal(damageAt(middle), expected);
+    assert.equal(bandAt(middle), index);
+    // Justo dentro de los dos bordes de la franja sigue siendo ella.
+    assert.equal(bandAt((start + 0.01) / total), index);
+    assert.equal(bandAt((start + size - 0.01) / total), index);
+    start += size;
+  });
   // Los extremos caen en la primera y la última franja, no fuera de la escala.
   assert.equal(damageAt(0), 1);
   assert.equal(damageAt(1), 1);
