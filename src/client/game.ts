@@ -64,7 +64,7 @@ const closeOverlay = (): void => {
 const openShipyard = (): void => {
   if (!state || overlay) return;
   const { ship, me } = state;
-  const holder = el('div', 'modal');
+  const holder = el('div', 'modal shipyard-modal');
   holder.style.alignItems = 'stretch';
   holder.style.background = 'var(--sea-deep)';
   holder.append(

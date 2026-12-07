@@ -5,7 +5,7 @@ import { el, toast } from './dom.ts';
 import { langButton, pieceName, tr } from './i18n.ts';
 import { icon, labeled } from './icons.ts';
 import { SHIP_COLORS } from './seaView.ts';
-import { drawShip } from './shipArt.ts';
+import { createShipPreview } from './shipPreview.ts';
 
 type ShipyardOptions = {
   name: string;
@@ -29,13 +29,13 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
   const counter = el('span', 'counter');
   const problem = el('p', 'problem');
   const launch = el('button', 'fire a', labeled('anchor', tr('LAUNCH MY SHIP', 'BOTAR MI BARCO')));
-  const preview = el('canvas', 'ship-preview');
-  preview.width = 320;
-  preview.height = 190;
+  // El mismo barco 3D de la partida, girando sobre un mar al atardecer; con su nombre en un rótulo.
+  const preview = createShipPreview(chosen, name);
 
-  const redraw = (): void => drawShip(preview, chosen);
+  const redraw = (): void => preview.setLook(chosen);
 
   const validate = (): boolean => {
+    preview.setName(input.value.replace(/\s+/g, ' ').trim() || tr('Your ship', 'Tu barco'));
     counter.textContent = `${input.value.length}/${MAX_SHIP_NAME}`;
     const checked = checkShipName(input.value);
     problem.textContent = checked.ok
@@ -93,14 +93,23 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
     'section',
     'poll shipyard',
     el('div', 'header', el('span', '', tr('Build your ship', 'Construye tu barco')), langButton(), skip),
-    preview,
-    el('div', 'name-row', el('label', '', tr('Name', 'Nombre')), input, counter),
-    problem,
-    row('color', tr('Color', 'Color')),
-    row('hull', tr('Hull', 'Casco')),
-    row('sail', tr('Sail', 'Vela')),
-    row('flag', tr('Flag', 'Bandera')),
-    launch
+    // Ocupa la pantalla entera: el barco a un lado y los controles al otro (uno sobre otro en vertical).
+    el(
+      'div',
+      'shipyard-body',
+      preview.element,
+      el(
+        'div',
+        'shipyard-form',
+        el('div', 'name-row', el('label', '', tr('Name', 'Nombre')), input, counter),
+        problem,
+        row('color', tr('Color', 'Color')),
+        row('hull', tr('Hull', 'Casco')),
+        row('sail', tr('Sail', 'Vela')),
+        row('flag', tr('Flag', 'Bandera')),
+        launch
+      )
+    )
   );
 };
 

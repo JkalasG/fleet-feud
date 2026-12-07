@@ -109,7 +109,7 @@ const triangles = (vertices: [number, number, number][], color: number): BufferG
   return painted(geometry, color);
 };
 
-const mainSail = (): BufferGeometry => {
+export const mainSail = (): BufferGeometry => {
   const rows = 6;
   const columns = 4;
   const vertex = (row: number, column: number): [number, number, number] => {
@@ -139,7 +139,8 @@ const jib = (): BufferGeometry => {
   return triangles([top, tip, belly, tip, foot, belly, foot, top, belly], 0xffffff);
 };
 
-export const buildShipGeometries = (): ShipGeometries => {
+/** `pennant: false` deja el casco sin banderín (el taller dibuja su propia bandera). */
+export const buildShipGeometries = ({ pennant: withPennant = true }: { pennant?: boolean } = {}): ShipGeometries => {
   const shell = loft(STATIONS.map(shellSection));
   const pennant = triangles(
     [
@@ -150,7 +151,7 @@ export const buildShipGeometries = (): ShipGeometries => {
     0xffffff
   );
   // El casco conserva su sombreado propio (oscuro abajo); solo el banderín es liso.
-  const hull = mergeGeometries([shell, transom(), pennant]);
+  const hull = mergeGeometries(withPennant ? [shell, transom(), pennant] : [shell, transom()]);
 
   const deck = loft(
     STATIONS.map((station) => [

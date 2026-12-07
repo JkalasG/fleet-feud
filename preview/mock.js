@@ -23,7 +23,7 @@ const state = {
     hp: Number(q.get('hp') ?? 11), maxHp: 15, shots: Number(q.get('shots') ?? 2), maxShots: 3, damageDealt: 9,
     shotShape: 'single', spyShape: 'single', bonusRatio: 1,
   } : null,
-  ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: 40, streak: 1, played: 3, wins: 1 } : null,
+  ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: Number(q.get('xp') ?? 40), streak: 1, played: 3, wins: 1 } : null,
   enemy: joined ? {
     shots: [
       { x: 2, y: 2, result: 'water', by: 'a', at: now }, { x: 3, y: 2, result: 'water', by: 'a', at: now },
