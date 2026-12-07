@@ -22,25 +22,25 @@ const MAPS: Record<SceneTheme, MapInfo> = {
     emoji: '🏝️',
     name: () => tr('Archipelago', 'Archipiélago'),
     hint: () => tr('Scattered islands and a lighthouse', 'Islas dispersas y un faro'),
-    colors: ['#25c4d6', '#f3e2ab'],
+    colors: ['#166d9c', '#f3e2ab'],
   },
   canyon: {
     emoji: '⛰️',
     name: () => tr('Canyon', 'Cañón'),
     hint: () => tr('A strait between tall cliffs', 'Un estrecho entre acantilados'),
-    colors: ['#1587c4', '#b89d76'],
+    colors: ['#143a68', '#c79e6c'],
   },
   atoll: {
     emoji: '🌴',
     name: () => tr('Atoll', 'Atolón'),
     hint: () => tr('A ring of sand and palm trees', 'Un anillo de arena y palmeras'),
-    colors: ['#3ed8d2', '#62c46a'],
+    colors: ['#1fa6b0', '#2a9150'],
   },
   graveyard: {
     emoji: '☠️',
     name: () => tr('Shipwreck graveyard', 'Cementerio de barcos'),
     hint: () => tr('Icebergs, whirlpools and mines', 'Icebergs, remolinos y minas'),
-    colors: ['#146a93', '#e2f6ff'],
+    colors: ['#0d3f58', '#e2f6ff'],
   },
 };
 

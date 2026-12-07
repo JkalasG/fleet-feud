@@ -22,6 +22,7 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   type Object3D,
+  PlaneGeometry,
   Points,
   PointsMaterial,
   Quaternion,
@@ -72,22 +73,31 @@ export type ThemeLook = {
   stops: [number, string][];
   /** Color de la bruma lejana y del fondo. */
   haze: number;
+  /** Distancias de la bruma: dónde empieza a teñir de `haze` y dónde tapa del todo. */
+  fog: [number, number];
   /** Opacidad del brillo animado del agua. */
   sparkle: number;
+  /** Color de los destellos del agua (cian de noche, dorado al atardecer). */
+  glint: number;
+  /** Color de las nubes. */
+  cloud: number;
+  /** Si el borde luminoso de las orillas se suma a la luz del fondo en vez de pintarse encima. */
+  glowShore: boolean;
   /** Agua poco profunda junto a las orillas: [color, opacidad]. */
   shallows: [number, number];
   /** Si el agua poco profunda se desvanece hacia fuera (resplandor suave) en vez de acabar en un borde duro. */
   softShore: boolean;
   /** Espuma o resplandor del borde de las orillas: [color, opacidad]. */
   surf: [number, number];
-  /** Color (rojo, verde, azul) del halo que rodea el tablero. */
-  halo: [number, number, number];
   /** Agua del tablero (centro y bordes) y cuadrícula. */
   board: { deep: number; shallow: number; grid: number; gridOpacity: number };
-  /** Luces de la escena. */
-  light: { sky: number; ground: number; sun: number; hemisphere: number; sunPower: number };
-  /** Marco del tablero: muelle de madera con boyas o bloques de piedra con antorchas. */
-  frame: 'wood' | 'stone';
+  /** Luces de la escena; `sunAt` es de dónde viene el sol respecto al centro del tablero. */
+  light: { sky: number; ground: number; sun: number; hemisphere: number; sunPower: number; sunAt: [number, number, number] };
+  /**
+   * Marco del tablero: muelle de madera con boyas, bloques de piedra con antorchas, o solo cuatro torres con fuego en
+   * las esquinas y una cuerda de boyas (con las coordenadas flotando en cian).
+   */
+  frame: 'stone' | 'torch';
   /** Si hay nubes y gaviotas (de día) o no (el mapa de lava es un atardecer sin cielo visible). */
   sky: boolean;
 };
@@ -95,13 +105,16 @@ export type ThemeLook = {
 type LookBase = Omit<ThemeLook, 'stops' | 'haze' | 'sparkle'>;
 
 const BASE_LOOK: LookBase = {
+  fog: [26, 85],
+  glint: 0x73daff,
+  cloud: 0xffffff,
+  glowShore: false,
   shallows: [0x7ff2e2, 0.5],
   softShore: false,
   surf: [0xffffff, 0.6],
-  halo: [235, 255, 250],
   board: { deep: 0x1fa6b8, shallow: 0x62e6d2, grid: 0xe6fffa, gridOpacity: 0.3 },
-  light: { sky: 0xdff6ff, ground: 0x2a8aa0, sun: 0xfff0d2, hemisphere: 2, sunPower: 1.9 },
-  frame: 'wood',
+  light: { sky: 0xdff6ff, ground: 0x2a8aa0, sun: 0xfff0d2, hemisphere: 2, sunPower: 1.9, sunAt: [-6, 12, 7] },
+  frame: 'torch',
   sky: true,
 };
 
@@ -117,39 +130,77 @@ export const themeLook = (theme: SceneTheme, half: number, far: number): ThemeLo
         shallows: [0x35d0dc, 0.5],
         softShore: true,
         surf: [0x8ff6ff, 0.85],
-        halo: [14, 92, 125],
         board: { deep: 0x1f98a8, shallow: 0x34bac4, grid: 0xb4fff4, gridOpacity: 0.7 },
-        light: { sky: 0xb4d3e4, ground: 0x2b2432, sun: 0xffe3c4, hemisphere: 1.2, sunPower: 1.7 },
+        light: { sky: 0xb4d3e4, ground: 0x2b2432, sun: 0xffe3c4, hemisphere: 1.2, sunPower: 1.7, sunAt: [-6, 12, 7] },
         frame: 'stone',
         sky: false,
       };
     case 'canyon':
+      // Atardecer en el cañón: agua azul marino, paredes de arenisca que el sol bajo enciende desde el oeste y bruma naranja al fondo.
       return {
         ...BASE_LOOK,
-        stops: [[0, '#3bd4cb'], [half + 4, '#1fb0d2'], [half + 10, '#1587c4'], [half + 30, '#0d63a0'], [far, '#094575']],
-        haze: 0x9fd6e2,
-        sparkle: 0.4,
+        stops: [[0, '#17406f'], [half + 3, '#143a68'], [half + 12, '#10305a'], [half + 30, '#0c2547'], [far, '#091c38']],
+        haze: 0xf0b078,
+        fog: [18, 68],
+        sparkle: 0.5,
+        glint: 0xffd9a0,
+        cloud: 0xffd2a8,
+        glowShore: true,
+        shallows: [0x3fd6e0, 0.45],
+        softShore: true,
+        surf: [0x8ff6ff, 0.95],
+        board: { deep: 0x1c8fb0, shallow: 0x2fb8cc, grid: 0xb4fff4, gridOpacity: 0.75 },
+        light: { sky: 0xa9bfe8, ground: 0x6b4a3c, sun: 0xffa55e, hemisphere: 1.75, sunPower: 2.6, sunAt: [-16, 8, 4] },
       };
     case 'atoll':
+      // Atardecer sobre la laguna: turquesa dentro del anillo de islas y azul oscuro fuera, con cielo rosa y nubes doradas.
       return {
         ...BASE_LOOK,
-        stops: [[0, '#2fd0d0'], [half + 3, '#1fb6e0'], [corner + 1, '#1a9fdc'], [corner + 6, '#3ed8d2'], [corner + 12, '#0f86dc'], [corner + 28, '#0a5fb8'], [far, '#083f86']],
-        haze: 0x9ddcee,
-        sparkle: 0.4,
+        stops: [[0, '#1f9fb0'], [half + 3, '#1a8fb0'], [corner + 1, '#16739f'], [corner + 6, '#1fa6b0'], [corner + 12, '#113f78'], [corner + 28, '#0c2b5e'], [far, '#0a1f4a']],
+        haze: 0xd99a96,
+        fog: [20, 72],
+        sparkle: 0.5,
+        glint: 0xffe2b0,
+        cloud: 0xffd9a8,
+        glowShore: true,
+        shallows: [0x4ff0d8, 0.5],
+        softShore: true,
+        surf: [0xbffcff, 0.95],
+        board: { deep: 0x22b2b8, shallow: 0x45dcc8, grid: 0xcafff0, gridOpacity: 0.8 },
+        light: { sky: 0xb7c8f0, ground: 0x4a5a4a, sun: 0xffb070, hemisphere: 1.4, sunPower: 2.4, sunAt: [12, 9, 6] },
       };
     case 'graveyard':
+      // Noche con luna fría sobre un mar oscuro.
       return {
         ...BASE_LOOK,
-        stops: [[0, '#34c6ca'], [half + 4, '#1c9bbd'], [half + 12, '#146a93'], [half + 34, '#0e4c72'], [far, '#08334f']],
-        haze: 0xa6c7d4,
-        sparkle: 0.55,
+        stops: [[0, '#0f4a63'], [half + 4, '#0d3f58'], [half + 12, '#0a3047'], [half + 34, '#082538'], [far, '#061c2c']],
+        haze: 0x2c5870,
+        sparkle: 0.7,
+        glint: 0xbfe8ff,
+        cloud: 0x9fb4cc,
+        glowShore: true,
+        shallows: [0x5fd8e8, 0.45],
+        softShore: true,
+        surf: [0xc9f7ff, 0.9],
+        board: { deep: 0x1a8aa0, shallow: 0x3fc0cc, grid: 0xb4fff4, gridOpacity: 0.7 },
+        light: { sky: 0x9fc0e0, ground: 0x1c2a3a, sun: 0xbcd8ff, hemisphere: 1.1, sunPower: 1.5, sunAt: [-8, 12, 5] },
       };
     default:
+      // Hora dorada sobre las islas: agua azul que se oscurece con la distancia y cielo anaranjado.
       return {
         ...BASE_LOOK,
-        stops: [[0, '#40dccb'], [half + 3, '#25c4d6'], [half + 9, '#14a0e6'], [half + 18, '#0f7ad8'], [half + 38, '#0a56ad'], [far, '#083d82']],
-        haze: 0x9bdcec,
-        sparkle: 0.42,
+        stops: [[0, '#1a7da6'], [half + 3, '#166d9c'], [half + 9, '#115a8c'], [half + 18, '#0e477a'], [half + 38, '#0a3466'], [far, '#082a56']],
+        haze: 0xe6a78a,
+        fog: [22, 76],
+        sparkle: 0.5,
+        glint: 0xfff0c0,
+        cloud: 0xffe2c0,
+        glowShore: true,
+        shallows: [0x4fe6d6, 0.5],
+        softShore: true,
+        surf: [0xcffcff, 0.9],
+        board: { deep: 0x1fa0ae, shallow: 0x44cfc4, grid: 0xd2fff4, gridOpacity: 0.75 },
+        light: { sky: 0xb8d0f0, ground: 0x3a6a70, sun: 0xffc080, hemisphere: 1.5, sunPower: 2.3, sunAt: [-8, 10, 6] },
       };
   }
 };
@@ -174,8 +225,10 @@ type Draw = {
   lamps: Parts;
   glows: Glow[];
   tones: Tones;
-  /** Orillas con un borde luminoso fino (mapa de lava) en vez de un anillo ancho de espuma. */
+  /** Orillas con un borde luminoso fino en vez de un anillo ancho de espuma. */
   thin: boolean;
+  /** Antorchas clavadas en las islas y playas (mapas de atardecer). */
+  torches: boolean;
   rng: () => number;
 };
 
@@ -204,7 +257,19 @@ const prism = (
   d.land.push(painted(geometry, hex));
 };
 
-const palm = (d: Draw, x: number, y: number, z: number, height: number, lean: number, spin: number): void => {
+const FOREST: [number, number] = [0x1f7a42, 0x2a9150];
+
+const palm = (
+  d: Draw,
+  x: number,
+  y: number,
+  z: number,
+  height: number,
+  lean: number,
+  spin: number,
+  leaves: [number, number] = [0x2fa655, 0x47bf64]
+): void => {
+  const [leafA, leafB] = leaves;
   const trunk = new CylinderGeometry(0.035, 0.065, height, 5);
   trunk.translate(0, height / 2, 0);
   trunk.rotateZ(lean);
@@ -221,8 +286,25 @@ const palm = (d: Draw, x: number, y: number, z: number, height: number, lean: nu
     leaf.scale(1, 0.5, 2.3);
     leaf.rotateY((i / 6) * Math.PI * 2 + spin);
     leaf.translate(topX, topY, topZ);
-    d.land.push(painted(leaf, i % 2 === 0 ? 0x2fa655 : 0x47bf64));
+    d.land.push(painted(leaf, i % 2 === 0 ? leafA : leafB));
   }
+};
+
+/** Antorcha clavada en la arena: poste, cuenco, llama y resplandor. `y` es el suelo. */
+const beachTorch = (d: Draw, x: number, y: number, z: number, scale = 1): void => {
+  const pole = new CylinderGeometry(0.035 * scale, 0.05 * scale, 0.62 * scale, 5);
+  pole.translate(x, y + 0.31 * scale, z);
+  d.land.push(painted(pole, 0x4a2f1f));
+  const bowl = new CylinderGeometry(0.1 * scale, 0.06 * scale, 0.1 * scale, 6);
+  bowl.translate(x, y + 0.65 * scale, z);
+  d.land.push(painted(bowl, 0x3b3640));
+  const flame = new ConeGeometry(0.1 * scale, 0.32 * scale, 6);
+  flame.translate(x, y + 0.84 * scale, z);
+  d.lamps.push(painted(flame, 0xff8a1f));
+  const heart = new ConeGeometry(0.055 * scale, 0.2 * scale, 6);
+  heart.translate(x, y + 0.8 * scale, z);
+  d.lamps.push(painted(heart, 0xffd54a));
+  d.glows.push({ x, y: y + 0.95 * scale, z, size: 1.5 * scale, color: 0xff8a2a, opacity: 0.65, ground: false });
 };
 
 const rock = (d: Draw, x: number, y: number, z: number, radius: number, hex?: number): void => {
@@ -269,6 +351,49 @@ const island = (d: Draw, x: number, z: number, radius: number, options: IslandOp
     palm(d, x + Math.cos(angle) * radius * 0.62, 0.35, z + Math.sin(angle) * radius * 0.62, 1.1 + d.rng() * 0.5, 0.15 + d.rng() * 0.2, angle);
   }
   rock(d, x + radius * 0.78, 0.05, z - radius * 0.25, 0.28 + d.rng() * 0.2);
+  if (d.torches && d.rng() > 0.3) {
+    const angle = d.rng() * Math.PI * 2;
+    beachTorch(d, x + Math.cos(angle) * radius * 0.62, 0.37, z + Math.sin(angle) * radius * 0.62);
+  }
+};
+
+/**
+ * Isla de bosque denso (atolón): playa de arena, palmeras oscuras apretadas, matorrales y rocas, con antorchas en la
+ * orilla que da a la laguna (`lagoonX`, `lagoonZ` es el centro de la laguna).
+ */
+const forestIsland = (
+  d: Draw,
+  x: number,
+  z: number,
+  radius: number,
+  lagoonX: number,
+  lagoonZ: number,
+  withMound: boolean,
+  torch: boolean
+): void => {
+  prism(d, radius * 0.95, radius * 1.2, 0.5, 10, x, -0.37, z, SAND);
+  lagoon(d, x, z, radius);
+  prism(d, radius * 0.74, radius * 0.9, 0.3, 9, x, 0.11, z, GRASS_DARK);
+  if (withMound) mound(d, x + radius * 0.05, z - radius * 0.05, radius * 0.45, radius * 0.7, 0.3);
+  const count = Math.round(5 + radius * 2.4);
+  for (let i = 0; i < count; i += 1) {
+    const angle = d.rng() * Math.PI * 2;
+    const reach = radius * (0.12 + d.rng() * 0.58);
+    palm(d, x + Math.cos(angle) * reach, 0.4, z + Math.sin(angle) * reach, 1.1 + d.rng() * 1, 0.08 + d.rng() * 0.22, angle, FOREST);
+  }
+  for (let i = 0; i < 4; i += 1) {
+    const angle = d.rng() * Math.PI * 2;
+    const reach = radius * (0.2 + d.rng() * 0.5);
+    const bush = new DodecahedronGeometry(0.28 + d.rng() * 0.2, 0);
+    bush.scale(1.2, 0.7, 1.2);
+    bush.translate(x + Math.cos(angle) * reach, 0.5, z + Math.sin(angle) * reach);
+    d.land.push(painted(bush, d.rng() > 0.5 ? 0x2d7a3f : 0x3f9d57));
+  }
+  rock(d, x + radius * 0.78, 0.05, z - radius * 0.25, 0.28 + d.rng() * 0.2);
+  if (torch) {
+    const toward = Math.atan2(lagoonZ - z, lagoonX - x);
+    beachTorch(d, x + Math.cos(toward) * radius * 0.84, 0.13, z + Math.sin(toward) * radius * 0.84);
+  }
 };
 
 const lighthouse = (d: Draw, x: number, z: number, radius: number): void => {
@@ -290,28 +415,23 @@ const lighthouse = (d: Draw, x: number, z: number, radius: number): void => {
   d.lamps.push(painted(lantern, 0xffe9a0));
 };
 
-/** Pico lejano con nieve: se funde con la bruma. */
-const mountain = (d: Draw, x: number, z: number, radius: number, height: number): void => {
-  prism(d, radius * 0.85, radius * 1.1, 1, 9, x, -0.3, z, 0x5a8f97);
+/** Colores de un pico lejano: base, cuerpo y cima (sin cima, sin nieve). */
+type Peak = { base: number; body: number; cap: number | null };
+const SNOW_PEAK: Peak = { base: 0x5a8f97, body: 0x78a9b4, cap: 0xf2f8fa };
+/** Silueta de atardecer: roca violeta sin nieve, que la bruma funde con el cielo. */
+const DUSK_PEAK: Peak = { base: 0x3a3f66, body: 0x4a4e7a, cap: null };
+
+/** Pico lejano: se funde con la bruma. */
+const mountain = (d: Draw, x: number, z: number, radius: number, height: number, colors: Peak = SNOW_PEAK): void => {
+  prism(d, radius * 0.85, radius * 1.1, 1, 9, x, -0.3, z, colors.base);
   const peak = new ConeGeometry(radius, height, 7);
   peak.translate(x, height / 2 + 0.6, z);
-  d.land.push(painted(peak, 0x78a9b4));
-  const cap = new ConeGeometry(radius * 0.4, height * 0.4, 7);
-  cap.translate(x, height * 0.8 + 0.6, z);
-  d.land.push(painted(cap, 0xf2f8fa));
-};
-
-/** Roca de acantilado: columna facetada (oscura abajo, clara arriba), a veces con hierba y palmeras. Devuelve la cima. */
-const cliffRock = (d: Draw, x: number, z: number, radius: number, height: number, grass: boolean): number => {
-  const spin = d.rng() * 3;
-  const low = height * 0.58;
-  prism(d, radius * 0.95, radius * 1.08, low + 0.4, 6, x, -0.4, z, d.tones[0], spin);
-  prism(d, radius * 0.8, radius * 0.95, height - low, 6, x, low, z, d.tones[2], spin);
-  if (grass) {
-    prism(d, radius * 0.78, radius * 0.84, 0.24, 6, x, height, z, d.rng() > 0.5 ? GRASS : GRASS_DARK, spin);
-    if (d.rng() > 0.45) palm(d, x + (d.rng() - 0.5) * radius * 0.4, height + 0.1, z + (d.rng() - 0.5) * radius * 0.4, 1 + d.rng() * 0.5, 0.15, d.rng() * 6);
+  d.land.push(painted(peak, colors.body));
+  if (colors.cap !== null) {
+    const cap = new ConeGeometry(radius * 0.4, height * 0.4, 7);
+    cap.translate(x, height * 0.8 + 0.6, z);
+    d.land.push(painted(cap, colors.cap));
   }
-  return height;
 };
 
 const iceberg = (d: Draw, x: number, z: number, scale: number): void => {
@@ -446,7 +566,7 @@ const archipelago = (d: Draw, input: LandscapeInput): void => {
   ];
   for (const [angle, extra, radius, height] of peaks) {
     const [x, z] = polarOf(input, angle, corner + extra * input.spread);
-    mountain(d, x, z, radius * grow, height * grow);
+    mountain(d, x, z, radius * grow, height * grow, DUSK_PEAK);
   }
   for (let i = 0; i < 9; i += 1) {
     const [x, z] = polarOf(input, d.rng() * 360, corner + 3 + d.rng() * 5 * input.spread);
@@ -456,36 +576,115 @@ const archipelago = (d: Draw, input: LandscapeInput): void => {
   }
 };
 
-const canyon = (d: Draw, input: LandscapeInput): void => {
+/** Capas de arenisca del cañón (de abajo arriba, se repiten): así las bandas quedan alineadas entre vecinos. */
+const STRATA = [0x80593b, 0xa87c4f, 0xc79e6c, 0x93694a];
+const CLIFF_GRASS = [0x5f9a3e, 0x74b04c, 0x437f38];
+
+const pick = (list: number[], index: number): number => list[index % list.length] ?? list[0] ?? 0;
+
+/** Pared del cañón a un lado: tres terrazas que suben hacia fuera, con bandas de roca, hierba, palmeras y antorchas. */
+const cliffWall = (d: Draw, input: LandscapeInput, side: -1 | 1, zStart: number, zEnd: number, inner: number): void => {
   const { size, rng } = input;
-  const inner = 6.4;
-  const zStart = -(size * 0.8 + 26);
-  const zEnd = size + 12;
-  for (const side of [-1, 1]) {
-    for (let row = 0; row < 3; row += 1) {
-      for (let z = zStart + rng() * 1.2; z < zEnd; z += 1.55 + rng() * 0.5) {
-        const radius = 1.2 + rng() * 0.9;
-        const height = 3 + row * 3.2 + rng() * 3.2;
-        const offset = inner + radius + row * 2.1 + rng() * 0.8;
-        const x = side < 0 ? -offset : size + offset;
-        cliffRock(d, x, z, radius, height, rng() > 0.35);
-        if (row === 0) d.surf.push(flatten(new RingGeometry(radius * 1.05, radius * 1.45, 10), x, -0.05, z));
+  const edge = (offset: number): number => (side < 0 ? -offset : size + offset);
+  const layer = 1.15;
+  for (let row = 0; row < 3; row += 1) {
+    for (let z = zStart + rng() * 1.2; z < zEnd; z += 1.55 + rng() * 0.4) {
+      const offset = inner + row * 2.4 + rng() * 0.7;
+      const total = 3.2 + row * 3.6 + rng() * 2.6;
+      const slabs = Math.max(2, Math.round(total / layer));
+      const width = 2.3 + rng() * 0.9;
+      const depth = 2.7 + rng() * 0.9;
+      const yaw = (rng() - 0.5) * 0.14;
+      const x = edge(offset) + (rng() - 0.5) * 0.3;
+      let y = -0.4;
+      for (let i = 0; i < slabs; i += 1) {
+        const taper = 1 - (i / slabs) * 0.12;
+        const slab = new BoxGeometry(depth * taper, layer, width * taper);
+        slab.rotateY(yaw);
+        slab.translate(x, y + layer / 2, z);
+        d.land.push(painted(slab, pick(STRATA, i + row)));
+        y += layer;
       }
+      const grass = rng() > 0.3;
+      const cap = new BoxGeometry(depth * 0.86, 0.26, width * 0.86);
+      cap.rotateY(yaw);
+      cap.translate(x, y + 0.13, z);
+      d.land.push(painted(cap, grass ? pick(CLIFF_GRASS, Math.floor(rng() * 3)) : STRATA[2] ?? 0xc79e6c));
+      if (grass && rng() > 0.5) {
+        palm(d, x + (rng() - 0.5) * depth * 0.4, y + 0.2, z + (rng() - 0.5) * width * 0.4, 1.1 + rng() * 0.7, 0.14, rng() * 6);
+      }
+      if (row < 2 && rng() > 0.92) beachTorch(d, x - side * depth * 0.28, y + 0.26, z, 1.3);
     }
   }
-  // Rocas sueltas dentro del canal.
+  // Orilla luminosa pegada al pie de la pared: tramos algo desiguales que siguen el borde.
+  const shore = edge(inner - 0.1);
+  for (let z = zStart; z < zEnd; z += 1.4) {
+    const jitter = (rng() - 0.5) * 0.5;
+    const piece = new PlaneGeometry(1.7, 0.42);
+    piece.rotateX(-Math.PI / 2);
+    piece.rotateY((rng() - 0.5) * 0.5);
+    piece.translate(shore - side * 0.1 + jitter, -0.05, z);
+    d.surf.push(piece);
+  }
+  for (let z = zStart; z < zEnd; z += 2.4) {
+    d.shallows.push(flatten(new CircleGeometry(2.1, 14), shore - side * 0.9, -0.06, z));
+  }
+  // Repisas de roca al pie de la pared, cada una con su antorcha: dan luz cálida a la orilla.
+  for (let z = zStart + 2 + rng() * 2; z < zEnd; z += 4.4 + rng() * 1.6) {
+    const x = shore - side * 1.1;
+    const shelf = new BoxGeometry(1.1, 0.5, 1.5);
+    shelf.rotateY((rng() - 0.5) * 0.4);
+    shelf.translate(x, -0.12, z);
+    d.land.push(painted(shelf, pick(STRATA, 2)));
+    beachTorch(d, x, 0.13, z, 1.35);
+  }
+};
+
+/** Torre de piedra con linterna sobre una isla pequeña. */
+const stoneTower = (d: Draw, x: number, z: number, radius: number): void => {
+  prism(d, radius * 0.95, radius * 1.2, 0.5, 10, x, -0.37, z, SAND);
+  lagoon(d, x, z, radius);
+  prism(d, radius * 0.72, radius * 0.88, 0.26, 9, x, 0.11, z, GRASS_DARK);
+  rock(d, x + radius * 0.4, 0.2, z + radius * 0.3, radius * 0.35);
+  rock(d, x - radius * 0.45, 0.2, z - radius * 0.1, radius * 0.28);
+  const tiers: [number, number, number, number][] = [
+    [0.8, 0.66, 1.5, STRATA[1] ?? 0xa87c4f],
+    [0.66, 0.54, 1.3, STRATA[2] ?? 0xc79e6c],
+    [0.54, 0.46, 1.1, STRATA[1] ?? 0xa87c4f],
+  ];
+  let y = 0.37;
+  for (const [bottom, top, height, hex] of tiers) {
+    prism(d, top, bottom, height, 8, x, y, z, hex);
+    y += height;
+  }
+  prism(d, 0.62, 0.5, 0.16, 8, x, y, z, STRATA[0] ?? 0x80593b);
+  const lantern = new CylinderGeometry(0.28, 0.28, 0.42, 8);
+  lantern.translate(x, y + 0.37, z);
+  d.lamps.push(painted(lantern, 0xffe08a));
+  const roof = new ConeGeometry(0.4, 0.55, 8);
+  roof.translate(x, y + 0.85, z);
+  d.land.push(painted(roof, 0x80593b));
+  d.glows.push({ x, y: y + 0.4, z, size: 4.2, color: 0xffb060, opacity: 0.8, ground: false });
+};
+
+const canyon = (d: Draw, input: LandscapeInput): void => {
+  const { size, rng } = input;
+  const inner = 5.6;
+  const zStart = -(size * 0.8 + 26);
+  const zEnd = size + 12;
+  cliffWall(d, input, -1, zStart, zEnd, inner);
+  cliffWall(d, input, 1, zStart, zEnd, inner);
+  // Rocas sueltas dentro del canal, con su borde luminoso.
   for (let i = 0; i < 16; i += 1) {
     const side = rng() > 0.5 ? 1 : -1;
-    const x = side < 0 ? -(2.6 + rng() * 3) : size + 2.6 + rng() * 3;
+    const x = side < 0 ? -(2.4 + rng() * 2.4) : size + 2.4 + rng() * 2.4;
     const z = zStart * 0.6 + rng() * (size + 10 - zStart * 0.6);
     const radius = 0.3 + rng() * 0.45;
-    rock(d, x, -0.1, z, radius, rng() > 0.5 ? 0xa88b66 : 0x8b929c);
-    d.surf.push(flatten(new RingGeometry(radius * 1.2, radius * 1.9, 12), x, -0.05, z));
+    rock(d, x, -0.1, z, radius, rng() > 0.5 ? 0xa88b66 : 0x7f8794);
+    d.surf.push(flatten(new RingGeometry(radius * 1.2, radius * 1.75, 12), x, -0.05, z));
   }
   const grow = Math.min(input.spread, 1.8);
-  const [peakX, peakZ] = polarOf(input, 0, (input.half + 2.1) * Math.SQRT2 + 36 * input.spread);
-  mountain(d, peakX, peakZ, 9 * grow, 8 * grow);
-  island(d, input.centerX - 3, zStart * 0.7, 4 * grow, { palms: 4, mound: true });
+  stoneTower(d, input.centerX - 1, zStart * 0.72, 3.2 * grow);
 };
 
 const atoll = (d: Draw, input: LandscapeInput): void => {
@@ -493,20 +692,20 @@ const atoll = (d: Draw, input: LandscapeInput): void => {
   const grow = Math.min(input.spread, 1.8);
   const ring = corner + 3.8 * grow;
   const arcs: [number, number][] = [
-    [-72, 46],
-    [-8, 40],
-    [52, 44],
-    [118, 48],
-    [190, 42],
+    [-72, 52],
+    [-8, 44],
+    [52, 48],
+    [118, 52],
+    [190, 46],
   ];
   for (const [center, span] of arcs) {
-    const pieces = 5;
+    const pieces = 6;
     for (let i = 0; i < pieces; i += 1) {
       const angle = center - span / 2 + (span * i) / (pieces - 1);
       const [x, z] = polarOf(input, angle, ring + (d.rng() - 0.5) * 0.8);
       const radius = (2.5 + d.rng() * 0.9) * grow;
       const middle = i === Math.floor(pieces / 2);
-      island(d, x, z, radius, { palms: middle ? 2 : 3, mound: middle });
+      forestIsland(d, x, z, radius, input.centerX, input.centerZ, middle, i % 2 === 0);
     }
   }
   const peaks: [number, number, number, number][] = [
@@ -516,7 +715,7 @@ const atoll = (d: Draw, input: LandscapeInput): void => {
   ];
   for (const [angle, extra, radius, height] of peaks) {
     const [x, z] = polarOf(input, angle, ring + extra * input.spread);
-    mountain(d, x, z, radius * grow, height * grow);
+    mountain(d, x, z, radius * grow, height * grow, DUSK_PEAK);
   }
   const islets: [number, number][] = [
     [24, 12],
@@ -526,7 +725,7 @@ const atoll = (d: Draw, input: LandscapeInput): void => {
   ];
   for (const [angle, extra] of islets) {
     const [x, z] = polarOf(input, angle, ring + extra * input.spread);
-    island(d, x, z, 2.2 * grow, { palms: 2, mound: false });
+    forestIsland(d, x, z, 2.2 * grow, input.centerX, input.centerZ, false, false);
   }
 };
 
@@ -1225,7 +1424,8 @@ export const buildLandscape = (theme: SceneTheme, input: LandscapeInput): Landsc
     lamps: result.lamps,
     glows: result.glows,
     tones: theme === 'lava' ? BASALT : SANDSTONE,
-    thin: theme === 'lava',
+    thin: true,
+    torches: theme !== 'lava' && theme !== 'graveyard',
     rng: input.rng,
   };
   if (theme === 'lava') lavaWorld(d, input, result.props, result.disposables);

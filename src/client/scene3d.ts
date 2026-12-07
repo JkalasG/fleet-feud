@@ -250,7 +250,10 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     scenery = createScenery(next, theme);
     scene.add(scenery.group);
     // La bruma lejana, el fondo, las luces y la cuadrícula toman los colores del mapa.
-    if (scene.fog instanceof Fog) scene.fog.color.set(scenery.haze);
+    if (scene.fog instanceof Fog) {
+      scene.fog.color.set(scenery.haze);
+      [scene.fog.near, scene.fog.far] = scenery.fog;
+    }
     renderer.setClearColor(scenery.haze);
     const { light, board } = scenery;
     hemisphere.color.set(light.sky);
@@ -258,6 +261,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     hemisphere.intensity = light.hemisphere;
     sun.color.set(light.sun);
     sun.intensity = light.sunPower;
+    sun.position.set(...light.sunAt);
     gridMaterial.color.set(board.grid);
     gridMaterial.opacity = board.gridOpacity;
 
