@@ -120,6 +120,8 @@ export type LeaderRow = {
   shipName: string;
   side: Side;
   score: number;
+  /** Snoovatar del capitán, si tiene. */
+  avatar?: string;
 };
 
 export type LeaderTab = {
@@ -180,6 +182,9 @@ export type SpyResponse = {
 export type ShipResponse = { type: 'ship'; ship: ShipView; state: GameState | null };
 
 export type LeaderboardResponse = { type: 'leaderboard'; board: Leaderboard };
+
+/** Snoovatar del jugador actual; null si no tiene. */
+export type AvatarResponse = { type: 'avatar'; url: string | null };
 
 export type MoveResponse = {
   type: 'move';

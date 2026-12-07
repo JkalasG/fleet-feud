@@ -12,6 +12,9 @@ const NAMES = ['Kraken', 'Barnacle', 'Mariner', 'Tidewalker', 'Saltbeard', 'Drif
 const SHIPS = ['Sea Wolf', 'Storm Chaser', 'Lucky Gull', 'Iron Tide', 'Rusty Anchor', 'Night Heron', 'Salty Dog', 'Wave Rider'];
 const COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'orange'];
 
+/** Nombre de usuario de un fantasma ("Kraken_A0"): no es una cuenta de Reddit. */
+export const GHOST_NAME = new RegExp(`^(${NAMES.join('|')})_[AB]\\d+$`);
+
 const ghostId = (side: Side, index: number): string => `ghost_${side}${index}`;
 
 /** Une `perSide` fantasmas a cada bando. Se puede repetir sin duplicarlos. Devuelve cuántos se añadieron. */

@@ -1,6 +1,7 @@
 // API del juego: estado, unirse, disparar, espiar y mover.
 import { Hono, type Context } from 'hono';
 import { context, reddit, redis } from '@devvit/web/server';
+import { createAvatars } from '../core/avatars.ts';
 import { liveCtx } from '../core/devvit.ts';
 import { GameError, type GameErrorCode } from '../core/context.ts';
 import { joinBattle, isSide } from '../core/join.ts';
@@ -15,6 +16,7 @@ import { getGameState } from '../core/state.ts';
 import { isDamage } from '../../shared/rules.ts';
 import type {
   ApiError,
+  AvatarResponse,
   CellRequest,
   GameState,
   JoinResponse,
@@ -28,6 +30,8 @@ import type {
 } from '../../shared/protocol.ts';
 
 export const game = new Hono();
+
+const avatars = createAvatars((username) => reddit.getSnoovatarUrl(username), () => Date.now());
 
 const STATUS: Record<GameErrorCode, 400 | 403 | 404 | 409 | 429> = {
   no_battle: 404,
@@ -268,7 +272,16 @@ game.get('/leaderboard', async (c) => {
   try {
     const day = await requireDay();
     const board = await getLeaderboard(liveCtx(), { day, userId: context.userId ?? null });
-    return c.json<LeaderboardResponse>({ type: 'leaderboard', board });
+    return c.json<LeaderboardResponse>({ type: 'leaderboard', board: await avatars.decorate(board) });
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+game.get('/avatar', async (c) => {
+  try {
+    const { username } = await identify();
+    return c.json<AvatarResponse>({ type: 'avatar', url: await avatars.get(username) });
   } catch (error) {
     return fail(c, error);
   }

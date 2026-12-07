@@ -2,6 +2,7 @@ import { tr } from './i18n.ts';
 // Llamadas del cliente al servidor del juego. Todo pasa por aquí para tratar los errores en un solo sitio.
 import type {
   ApiError,
+  AvatarResponse,
   CellRequest,
   JoinRequest,
   JoinResponse,
@@ -77,3 +78,4 @@ export const spy = (request: CellRequest) => call<SpyResponse>('/spy', request);
 export const move = (request: CellRequest) => call<MoveResponse>('/move', request);
 export const saveShip = (request: ShipRequest) => call<ShipResponse>('/ship', request);
 export const getLeaderboard = () => call<LeaderboardResponse>('/leaderboard');
+export const getAvatar = () => call<AvatarResponse>('/avatar');
