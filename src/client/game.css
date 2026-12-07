@@ -1942,3 +1942,10 @@ body {
     margin: 0;
   }
 }
+
+/* Móvil: los rótulos ALIADO / ENEMIGO flotando sobre el mar 3D tapaban barcos y casillas, así que se quitan. */
+@media (orientation: portrait), (max-width: 640px) {
+  .scene-wrap .board-tag {
+    display: none;
+  }
+}
