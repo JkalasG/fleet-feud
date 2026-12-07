@@ -1,34 +1,13 @@
 // Pantalla 5: tarjeta de resultados del día (definitiva si la batalla cerró, provisional si no).
-import { context, navigateTo } from '@devvit/web/client';
 import type { GameState } from '../shared/protocol.ts';
 import { RANKS, rankForXp } from '../shared/progression.ts';
 import { piecesUnlockedAt } from '../shared/ship.ts';
-import { el, formatClock, toast } from './dom.ts';
+import { captainHeader } from './captain.ts';
+import { el, formatClock } from './dom.ts';
 import { rankName, tr, unlockedName } from './i18n.ts';
 import { labeled, sideMark } from './icons.ts';
 import { showLeaderboard } from './leaderboard.ts';
-
-const postUrl = (): string | null =>
-  context.postId ? `https://www.reddit.com/comments/${context.postId.replace('t3_', '')}` : null;
-
-const proposedComment = (state: GameState): string => {
-  const { battle, me, result } = state;
-  const side = result?.side ?? me?.side ?? 'A';
-  const option = side === 'A' ? battle.optionA : battle.optionB;
-  const emoji = side === 'A' ? battle.emojiA : battle.emojiB;
-  const sunk = (result?.sinks ?? me?.sinks ?? 0) + (result?.spySinks ?? me?.spySinks ?? 0);
-  const ships = `${sunk} ${sunk === 1 ? 'ship' : 'ships'}`;
-  return `I sank ${ships} for Team ${option} ${side === 'A' ? '▲' : '●'} ${emoji} #FleetFeud`;
-};
-
-const copy = async (text: string): Promise<boolean> => {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-};
+import { commentResult } from './share.ts';
 
 const nextBattleText = (state: GameState, offset: number): string => {
   const left = state.battle.endsAt - (Date.now() + offset);
@@ -85,7 +64,7 @@ export const showResults = (state: GameState): void => {
     requestAnimationFrame(() => requestAnimationFrame(() => (fill.style.transform = `scaleX(${progress})`)));
 
     card.append(
-      el('p', 'ship-line', `${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level} ${rankName(rank.level)}`),
+      captainHeader(me.username, `${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level} ${rankName(rank.level)}`),
       stat(labeled('flame', tr('Ships sunk', 'Barcos hundidos')), String(sinks)),
       stat(labeled('scan-eye', tr('Spy sinkings', 'Hundidos por espionaje')), String(scans)),
       stat(labeled('circle-check', tr('Survived', 'Sobrevivió')), survived ? tr('Yes', 'Sí') : tr('No', 'No')),
@@ -114,12 +93,7 @@ export const showResults = (state: GameState): void => {
 
   const comment = el('button', 'fire a', labeled('message-circle', tr('Comment your result', 'Comenta tu resultado')));
   comment.hidden = !me;
-  comment.addEventListener('click', async () => {
-    const copied = await copy(proposedComment(state));
-    toast(copied ? tr('Copied! Paste it in the comments', '¡Copiado! Pégalo en los comentarios') : proposedComment(state), copied ? 'message-circle' : undefined);
-    const url = postUrl();
-    if (url) navigateTo(url);
-  });
+  comment.addEventListener('click', () => void commentResult(state));
 
   const board = el('button', 'secondary', tr('See leaderboard', 'Ver clasificación'));
   board.addEventListener('click', () => showLeaderboard(state));

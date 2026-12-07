@@ -22,12 +22,11 @@ export const createAvatars = (lookup: AvatarLookup, now: () => number): Avatars 
   const pending = new Map<string, Promise<string | null>>();
 
   const fetchOne = async (username: string): Promise<string | null> => {
-    let url: string | null = null;
-    try {
-      url = (await lookup(username)) ?? null;
-    } catch {
-      url = null;
-    }
+    // Sin avatar o con la consulta fallida el resultado es el mismo: null.
+    const url = await lookup(username).then(
+      (found) => found ?? null,
+      () => null
+    );
     if (cached.size >= MAX_ENTRIES) cached.clear();
     cached.set(username, { url, until: now() + (url ? FOUND_MS : MISSING_MS) });
     return url;

@@ -1,5 +1,6 @@
 // Pantalla 6: ranking del día con tres pestañas y tu posición siempre visible.
 import { getLeaderboard } from './api.ts';
+import { captainAvatar } from './captain.ts';
 import { el, toast } from './dom.ts';
 import { tr } from './i18n.ts';
 import { icon, labeled, sideMark, type IconName } from './icons.ts';
@@ -18,6 +19,7 @@ const row = (entry: LeaderTab['rows'][number], unit: string, first: boolean): HT
     'li',
     'leader-row',
     el('span', 'rank', `#${entry.rank}`),
+    captainAvatar(entry.avatar),
     el(
       'span',
       'who',
