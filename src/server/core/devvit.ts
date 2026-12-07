@@ -2,13 +2,16 @@
 import { redis } from '@devvit/web/server';
 import type { Ctx } from './context.ts';
 
-const TEST_MODE = true;
+// Pon UNLIMITED en true solo para probar sin esperas (disparos, espía y movimiento sin límite).
+const UNLIMITED = false;
+// Fantasmas por bando: mantienen los dos mares con vida mientras entran jugadores reales.
+// Disparan cada hora con los límites normales. Pon 0 para desactivarlos.
+const GHOSTS_PER_SIDE = 6;
 
 export const liveCtx = (): Ctx => ({
   store: redis,
   now: () => Date.now(),
   random: () => Math.random(),
-  // FASE DE PRUEBAS: quitar estas dos líneas (o poner false/0) antes de entregar.
-  unlimited: TEST_MODE,
-  ghosts: TEST_MODE ? 6 : 0,
+  unlimited: UNLIMITED,
+  ghosts: GHOSTS_PER_SIDE,
 });
