@@ -553,17 +553,71 @@ body {
   border: 2px solid #fff3c4;
 }
 
-.minimap {
+/* Esquina de abajo a la derecha del mar: el mando de la cámara encima y el minimapa debajo. */
+.sea-dock {
   position: absolute;
   z-index: 2;
   right: 10px;
   bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  /* El hueco entre piezas deja pasar los toques al mar. */
+  pointer-events: none;
+}
+
+.sea-dock > * {
+  pointer-events: auto;
+}
+
+.minimap {
   width: 96px;
   height: 96px;
   border: 2px solid rgba(233, 247, 242, 0.5);
   border-radius: 12px;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
   opacity: 0.94;
+}
+
+.sea-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 30px);
+  grid-template-rows: repeat(3, 30px);
+  gap: 3px;
+}
+
+.sea-pad button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font-size: 17px;
+  border-radius: 10px;
+  background: rgba(6, 28, 38, 0.66);
+  /* Mantener pulsado no debe seleccionar texto ni abrir el menú del dedo. */
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sea-pad .pad-up {
+  grid-area: 1 / 2;
+}
+
+.sea-pad .pad-left {
+  grid-area: 2 / 1;
+}
+
+.sea-pad .pad-home {
+  grid-area: 2 / 2;
+}
+
+.sea-pad .pad-right {
+  grid-area: 2 / 3;
+}
+
+.sea-pad .pad-down {
+  grid-area: 3 / 2;
 }
 
 .tabs {
@@ -770,6 +824,15 @@ body {
   /* En vertical el mapa se ve entero desde el principio y el minimapa solo estorbaría. */
   .minimap {
     display: none;
+  }
+
+  /* El mando tapa una esquina del mar, así que en vertical solo sale cuando ya has movido o acercado la cámara. */
+  .sea-pad {
+    display: none;
+  }
+
+  .sea-dock.adrift .sea-pad {
+    display: grid;
   }
 
   .fire-panel .fire {

@@ -156,7 +156,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   const minimap = el('canvas', 'minimap');
   minimap.width = MAP_SIZE;
   minimap.height = MAP_SIZE;
-  wrap.append(canvas, minimap);
+  // Esquina de abajo a la derecha: el mando de la cámara (se añade más abajo) y, debajo, el minimapa.
+  const dock = el('div', 'sea-dock', minimap);
+  wrap.append(canvas, dock);
 
   const scene = new Scene();
   // Luz de cielo (azul claro arriba, verdemar abajo) y sol cálido; la bruma funde el mar lejano con el cielo.
@@ -823,6 +825,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       scene.fog.near = fogBase[0] + push;
       scene.fog.far = fogBase[1] + push;
     }
+    // En vertical el mando solo aparece cuando la cámara ya no está encuadrada (ver el CSS).
+    dock.classList.toggle('adrift', !autoFit);
     drawMinimap();
     requestLoop();
   };
@@ -1007,6 +1011,72 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
         placeCamera();
       }),
       control('locate-fixed', 'Fit view', fitView)
+    )
+  );
+
+  // Mando de la cámara: cada flecha desplaza el encuadre mientras la mantienes pulsada (con teclado, un paso por
+  // pulsación) y el botón del centro lleva la cámara a tu barco.
+  const PAN_SCREENS_PER_SECOND = 0.5;
+  const pan = (dx: number, dz: number, name: string, symbol: IconName): HTMLButtonElement => {
+    const button = el('button', `secondary pad-${name}`, icon(symbol));
+    button.setAttribute('aria-label', `Move view ${name}`);
+    let held = false;
+    const release = (event: PointerEvent): void => {
+      if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+      held = false;
+    };
+    const visibleHeight = (): number => 2 * distance * Math.tan((camera.fov * Math.PI) / 360);
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      autoFit = false;
+      held = true;
+      let last = performance.now();
+      anims.push({
+        update: (now) => {
+          const seconds = Math.min((now - last) / 1000, 0.1);
+          last = now;
+          const step = visibleHeight() * PAN_SCREENS_PER_SECOND * seconds;
+          target.x += dx * step;
+          target.z += (dz * step) / Math.sin(TILT);
+          placeCamera();
+          return held;
+        },
+      });
+      requestLoop();
+    });
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('click', (event) => {
+      // Un clic de ratón o de dedo ya se movió al mantener pulsado; solo el teclado llega aquí sin puntero.
+      if (event.detail !== 0) return;
+      autoFit = false;
+      const step = visibleHeight() * 0.25;
+      target.x += dx * step;
+      target.z += (dz * step) / Math.sin(TILT);
+      placeCamera();
+    });
+    return button;
+  };
+  const home = control('ship', 'Center on my ship', () => {
+    const ship = mine.shipAt();
+    if (!ship) {
+      fitView();
+      return;
+    }
+    autoFit = false;
+    flyTo(ship.at.x, ship.at.z, Math.min(distance, 18), 450);
+  });
+  home.classList.add('pad-home');
+  dock.prepend(
+    el(
+      'div',
+      'sea-pad',
+      pan(0, -1, 'up', 'chevron-up'),
+      pan(-1, 0, 'left', 'chevron-left'),
+      home,
+      pan(1, 0, 'right', 'chevron-right'),
+      pan(0, 1, 'down', 'chevron-down')
     )
   );
 
