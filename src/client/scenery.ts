@@ -1,6 +1,6 @@
-// Alrededores del tablero: océano abierto, islas con palmeras, faro, montañas lejanas, muelle con
-// coordenadas, boyas, nubes y gaviotas. Lo estático va en muy pocas geometrías fusionadas; solo se
-// mueven nubes, gaviotas, boyas y el brillo del agua (y solo con calidad completa).
+// Alrededores de los dos tableros, que comparten un único mapa: océano abierto, paisaje del mapa elegido, torres con
+// fuego y coordenadas de cada tablero, la línea que los separa, boyas, nubes y gaviotas. Lo estático va en muy pocas
+// geometrías fusionadas; solo se mueven nubes, gaviotas, boyas y el brillo del agua (y solo con calidad completa).
 import {
   AdditiveBlending,
   BoxGeometry,
@@ -37,6 +37,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellLabel } from '../shared/sea.ts';
 import { buildLandscape, themeLook, type Glow, type ThemeLook } from './landscapes.ts';
+import { dividerAt, type BoardSlot, type SeaLayout } from './layout.ts';
 import { painted } from './paint.ts';
 import type { SceneTheme } from './seaView.ts';
 
@@ -126,24 +127,27 @@ const makeCanvas = (width: number, height: number): CanvasRenderingContext2D | n
   return canvas.getContext('2d');
 };
 
-export const createScenery = (size: number, theme: SceneTheme): Scenery => {
+export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => {
   const group = new Group();
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);
     return item;
   };
-  const half = size / 2;
-  const centerX = half;
-  const centerZ = half;
+  // El mapa es uno solo y rodea a los dos tableros: el paisaje se mide sobre el rectángulo que los contiene.
+  const { width, depth } = layout;
+  const reach = Math.max(width, depth);
+  const half = reach / 2;
+  const centerX = width / 2;
+  const centerZ = depth / 2;
   const spread = Math.max(1, half / 6);
-  const rng = seeded(size * 7919 + 13);
+  const rng = seeded(layout.enemy.size * 7919 + layout.mine.size * 104729 + 13);
   const updaters: ((now: number) => void)[] = [];
 
-  const add = (geometry: BufferGeometry, material: Material, y = 0): Mesh => {
+  const add = (geometry: BufferGeometry, material: Material, y = 0, parent: Group = group): Mesh => {
     const mesh = new Mesh(track(geometry), material);
     mesh.position.y = y;
-    group.add(mesh);
+    parent.add(mesh);
     return mesh;
   };
 
@@ -183,7 +187,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   glowTexture.colorSpace = SRGBColorSpace;
   const spriteGlows = new Map<string, SpriteMaterial>();
   const flatGlows = new Map<string, MeshBasicMaterial>();
-  const addGlow = (glow: Glow): Object3D => {
+  const addGlow = (glow: Glow, parent: Group = group): Object3D => {
     const key = `${glow.color}:${glow.opacity}`;
     if (glow.ground) {
       // Disco plano sobre el agua (pozas de lava, bases de antorchas): no se corta contra la superficie.
@@ -204,7 +208,7 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
       const disc = new Mesh(track(flatten(new PlaneGeometry(glow.size, glow.size), 0, 0, 0)), flat);
       // Un poco por encima de la poza o la base que ilumina: a la misma altura se peleaban por pintarse y salían manchas.
       disc.position.set(glow.x, glow.y + 0.03, glow.z);
-      group.add(disc);
+      parent.add(disc);
       return disc;
     }
     let material = spriteGlows.get(key);
@@ -225,12 +229,12 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     // Se sube lo justo para que su mitad inferior no quede bajo el agua (el agua la recortaría con una línea recta).
     sprite.position.set(glow.x, Math.max(glow.y, glow.size / 2 + 0.02), glow.z);
     sprite.scale.set(glow.size, glow.size, 1);
-    group.add(sprite);
+    parent.add(sprite);
     return sprite;
   };
 
-  // ---- Océano: degradado radial (turquesa junto al tablero, azul profundo lejos) y brillo que se desplaza ----
-  const oceanSize = 260 + size * 8;
+  // ---- Océano: degradado radial (turquesa junto a los tableros, azul profundo lejos) y brillo que se desplaza ----
+  const oceanSize = 260 + reach * 8;
   const look = themeLook(theme, half, oceanSize / 2);
   const gradient = makeCanvas(512, 512);
   if (gradient) {
@@ -264,99 +268,28 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   };
   add(oceanPlane, oceanMaterial, -0.1);
 
-  // ---- Marco del tablero: sin muelle, el agua queda uniforme. Bloques de piedra con braseros en las esquinas (lava) o
-  // una torre con fuego en cada esquina (los demás mapas) ----
+  // ---- Marco: sin muelle, el agua queda uniforme. En las esquinas de cada tablero hay bloques de piedra con braseros
+  // (lava) o una torre con fuego (los demás mapas), y las coordenadas flotan sobre el agua ----
   const stone = look.frame === 'stone';
   const frame = 1;
-  const frameParts: Parts = [];
-  const box = (w: number, h: number, depth: number, x: number, y: number, z: number, hex: number): void => {
-    const geometry = new BoxGeometry(w, h, depth);
+  const flameY = stone ? 0.6 : 1.3;
+  const mergeAll = (parts: Parts): BufferGeometry | null => (parts.length > 0 ? mergeGeometries(parts) : null);
+
+  const boxPart = (parts: Parts, w: number, h: number, thick: number, x: number, y: number, z: number, hex: number): void => {
+    const geometry = new BoxGeometry(w, h, thick);
     geometry.translate(x, y, z);
-    frameParts.push(painted(geometry, hex));
+    parts.push(painted(geometry, hex));
   };
-  const corner = frame * 0.5;
-  const corners: [number, number][] = [
-    [-corner, -corner],
-    [size + corner, -corner],
-    [-corner, size + corner],
-    [size + corner, size + corner],
-  ];
-  // Rocas amontonadas junto a cada esquina, por fuera del tablero.
-  const rubble = (x: number, z: number, radius: number): void => {
-    const rock = new DodecahedronGeometry(radius, 0);
-    rock.scale(1 + rng() * 0.3, 0.62 + rng() * 0.2, 1 + rng() * 0.3);
-    rock.rotateY(rng() * 6);
-    rock.translate(x, radius * 0.3, z);
-    frameParts.push(painted(rock, rng() > 0.5 ? BOULDER_DARK : BOULDER_LIGHT));
-  };
-  if (stone) {
-    // Sin marco continuo: bloques de piedra solo en las esquinas (las dos primeras y las dos últimas casillas de cada
-    // lado, con su letra o número grabado), un pedestal con brasero en cada esquina y rocas amontonadas por fuera.
-    // El resto de coordenadas flota sobre el agua. Cada bloque va en tres capas, algo girado y desnivelado.
-    // Cada bloque tiene un borde de luz turquesa donde toca el agua.
-    const foamParts: Parts = [];
-    const stack = (alongX: boolean, x: number, z: number): void => {
-      foamParts.push(flatten(new PlaneGeometry(alongX ? 1.12 : frame + 0.12, alongX ? frame + 0.12 : 1.12), x, 0.012, z));
-      const yaw = (rng() - 0.5) * 0.1;
-      const shift = (rng() - 0.5) * 0.06;
-      // Algunos bloques quedan algo más bajos; ninguno pasa de 0,42 de alto, donde se apoya la letra grabada.
-      const middle = 0.26 - rng() * 0.05;
-      const layer = (length: number, height: number, thickness: number, y: number, hex: number): void => {
-        const geometry = alongX ? new BoxGeometry(length, height, thickness) : new BoxGeometry(thickness, height, length);
-        geometry.rotateY(yaw);
-        geometry.translate(x + (alongX ? 0 : shift), y, z + (alongX ? shift : 0));
-        frameParts.push(painted(geometry, hex));
-      };
-      layer(0.98, 0.22, frame * 0.98, 0, STONE_LOW);
-      layer(0.9, middle, frame * 0.9, 0.11 + middle / 2, rng() > 0.5 ? STONE_A : STONE_B);
-      layer(0.8, 0.05, frame * 0.78, 0.11 + middle + 0.025, STONE_TOP);
-    };
-    const edgeCells = [...new Set([0, 1, size - 2, size - 1])].filter((i) => i >= 0 && i < size);
-    for (const i of edgeCells) {
-      stack(true, i + 0.5, -frame / 2);
-      stack(true, i + 0.5, size + frame / 2);
-      stack(false, -frame / 2, i + 0.5);
-      stack(false, size + frame / 2, i + 0.5);
-    }
-    // En cada esquina, un pedestal más alto con un brasero de troncos cruzados.
-    for (const [cx, cz] of corners) {
-      foamParts.push(flatten(new PlaneGeometry(frame + 0.14, frame + 0.14), cx, 0.012, cz));
-      box(frame * 0.98, 0.3, frame * 0.98, cx, 0.04, cz, STONE_LOW);
-      box(frame * 0.88, 0.3, frame * 0.88, cx, 0.34, cz, STONE_CORNER);
-      box(frame * 0.76, 0.05, frame * 0.76, cx, 0.515, cz, STONE_TOP);
-      for (const yaw of [Math.PI / 4, -Math.PI / 4]) {
-        const log = new BoxGeometry(0.58, 0.1, 0.12);
-        log.rotateY(yaw);
-        log.translate(cx, 0.6, cz);
-        frameParts.push(painted(log, 0x4a2f1f));
-      }
-    }
-    const foamMerged = mergeGeometries(foamParts);
-    if (foamMerged) add(foamMerged, translucent(0x7ff6ff, 0.6));
-    for (const [cx, cz] of corners) {
-      const outX = cx < 0 ? -1 : 1;
-      const outZ = cz < 0 ? -1 : 1;
-      // Las esquinas del sur quedan delante de la cámara: allí las rocas van a los lados (hacia fuera del tablero) y
-      // no delante, porque de cerca se veían enormes y tapaban las letras.
-      const front = cz > 0;
-      const reach = front ? 0.12 : 1;
-      rubble(cx + outX * (0.95 + rng() * 0.3), cz + outZ * (0.15 + rng() * 0.3) * reach, 0.52 + rng() * 0.18);
-      rubble(
-        cx + outX * (front ? 1.7 + rng() * 0.4 : 0.1 + rng() * 0.4),
-        cz + outZ * (front ? 0.3 + rng() * 0.4 : 1.05 + rng() * 0.35),
-        0.42 + rng() * 0.14
-      );
-      rubble(cx + outX * (1.5 + rng() * 0.5), cz + outZ * (1.2 + rng() * 0.5) * reach, 0.3 + rng() * 0.12);
-      for (let i = 0; i < 4; i += 1) {
-        rubble(cx + outX * (0.4 + rng() * 1.7), cz + outZ * (0.4 + rng() * 1.7) * reach, 0.08 + rng() * 0.1);
-      }
-    }
-  } else {
-    // Una torre de piedra con un brasero en cada esquina, rodeada de espuma y algunas rocas. Las coordenadas flotan
-    // sobre el agua y el borde del tablero es solo la última línea de la cuadrícula, algo más clara.
-    const foam: Parts = [];
-    for (const [cx, cz] of corners) {
-      foam.push(flatten(new RingGeometry(0.42, 0.98, 18), cx, 0.012, cz));
+
+  /** Pedestal (lava) o torre (resto) con su brasero de troncos en (x, z), con espuma al pie. */
+  const buildTower = (parts: Parts, foam: Parts, x: number, z: number): void => {
+    if (stone) {
+      foam.push(flatten(new PlaneGeometry(frame + 0.14, frame + 0.14), x, 0.012, z));
+      boxPart(parts, frame * 0.98, 0.3, frame * 0.98, x, 0.04, z, STONE_LOW);
+      boxPart(parts, frame * 0.88, 0.3, frame * 0.88, x, 0.34, z, STONE_CORNER);
+      boxPart(parts, frame * 0.76, 0.05, frame * 0.76, x, 0.515, z, STONE_TOP);
+    } else {
+      foam.push(flatten(new RingGeometry(0.42, 0.98, 18), x, 0.012, z));
       const tiers: [number, number, number, number][] = [
         [0.5, 0.58, 0.36, STONE_LOW],
         [0.4, 0.5, 0.64, rng() > 0.5 ? STONE_A : STONE_B],
@@ -367,45 +300,37 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
       for (const [top, bottom, height, hex] of tiers) {
         const geometry = new CylinderGeometry(top, bottom, height, 8);
         geometry.rotateY(rng() * 1.5);
-        geometry.translate(cx, y + height / 2, cz);
-        frameParts.push(painted(geometry, hex));
+        geometry.translate(x, y + height / 2, z);
+        parts.push(painted(geometry, hex));
         y += height;
       }
-      for (const yaw of [Math.PI / 4, -Math.PI / 4]) {
-        const log = new BoxGeometry(0.58, 0.1, 0.12);
-        log.rotateY(yaw);
-        log.translate(cx, y + 0.04, cz);
-        frameParts.push(painted(log, 0x4a2f1f));
-      }
-      // Las torres del sur quedan delante de la cámara: sus rocas van a los lados y pequeñas para no tapar las letras.
-      const outX = cx < 0 ? -1 : 1;
-      const outZ = cz < 0 ? -1 : 1;
-      const front = cz > 0;
-      rubble(cx + outX * (0.8 + rng() * 0.3), cz + outZ * (front ? 0.1 : 0.4) * rng(), 0.3 + rng() * 0.12);
-      rubble(cx + outX * (0.4 + rng() * 0.3), cz + outZ * (front ? 0.5 : 0.9 + rng() * 0.2), 0.2 + rng() * 0.1);
     }
-    const foamMerged = mergeGeometries(foam);
-    if (foamMerged) add(foamMerged, translucent(look.surf[0], 0.85, null, look.glowShore));
-  }
-  const frameMerged = mergeGeometries(frameParts);
-  if (frameMerged) add(frameMerged, solid);
+    for (const yaw of [Math.PI / 4, -Math.PI / 4]) {
+      const log = new BoxGeometry(0.58, 0.1, 0.12);
+      log.rotateY(yaw);
+      log.translate(x, flameY + (stone ? 0 : 0.04), z);
+      parts.push(painted(log, 0x4a2f1f));
+    }
+  };
 
   // Las llamas de los braseros parpadean (cada una es una malla aparte para poder animarla).
-  const flameY = stone ? 0.6 : 1.3;
   const outerGeometry = track(new ConeGeometry(0.17, 0.52, 7));
   outerGeometry.translate(0, 0.26, 0);
   const innerGeometry = track(new ConeGeometry(0.09, 0.33, 6));
   innerGeometry.translate(0, 0.165, 0);
   const outerMaterial = track(new MeshBasicMaterial({ color: 0xff7a1a }));
   const innerMaterial = track(new MeshBasicMaterial({ color: 0xffd54a }));
-  corners.forEach(([cx, cz], index) => {
+  let flames = 0;
+  const lightFlame = (parent: Group, x: number, z: number): void => {
+    const index = flames;
+    flames += 1;
     const outer = new Mesh(outerGeometry, outerMaterial);
     const inner = new Mesh(innerGeometry, innerMaterial);
-    outer.position.set(cx, flameY, cz);
-    inner.position.set(cx, flameY, cz);
-    group.add(outer, inner);
-    const halo = addGlow({ x: cx, y: flameY + 0.5, z: cz, size: 2.2, color: 0xff8a2a, opacity: 0.85, ground: false });
-    addGlow({ x: cx, y: 0.03, z: cz, size: 4, color: 0xff8a2a, opacity: 0.45, ground: true });
+    outer.position.set(x, flameY, z);
+    inner.position.set(x, flameY, z);
+    parent.add(outer, inner);
+    const halo = addGlow({ x, y: flameY + 0.5, z, size: 2.2, color: 0xff8a2a, opacity: 0.85, ground: false }, parent);
+    addGlow({ x, y: 0.03, z, size: 4, color: 0xff8a2a, opacity: 0.45, ground: true }, parent);
     updaters.push((now) => {
       const flicker = 1 + Math.sin(now / 95 + index * 1.9) * 0.16 + Math.sin(now / 53 + index) * 0.08;
       const narrow = 1 - (flicker - 1) * 0.4;
@@ -414,86 +339,268 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
       const pulse = 2.2 * (0.94 + (flicker - 1) * 0.6);
       halo.scale.set(pulse, pulse, 1);
     });
-  });
+  };
 
-  // El borde del tablero es solo la última línea de la cuadrícula, un poco más clara; el agua oscura de
-  // alrededor y las coordenadas flotando fuera hacen el resto (no hay muro).
-  const line = 0.07;
-  const edgeLine: Parts = [];
-  edgeLine.push(flatten(new PlaneGeometry(size, line), centerX, 0, line / 2));
-  edgeLine.push(flatten(new PlaneGeometry(size, line), centerX, 0, size - line / 2));
-  edgeLine.push(flatten(new PlaneGeometry(line, size), line / 2, 0, centerZ));
-  edgeLine.push(flatten(new PlaneGeometry(line, size), size - line / 2, 0, centerZ));
-  const edgeLineMerged = mergeGeometries(edgeLine);
-  if (edgeLineMerged) add(edgeLineMerged, translucent(look.board.grid, 0.8), 0.045);
+  const buoyBody = new SphereGeometry(0.2, 8, 6);
+  buoyBody.scale(1, 0.85, 1);
+  buoyBody.translate(0, 0.04, 0);
+  const buoyMast = new CylinderGeometry(0.025, 0.025, 0.45, 5);
+  buoyMast.translate(0, 0.38, 0);
+  const buoyTop = new SphereGeometry(0.06, 6, 4);
+  buoyTop.translate(0, 0.62, 0);
+  const buoyGeometry = track(mergeGeometries([buoyBody, buoyMast, buoyTop]) ?? new SphereGeometry(0.2, 8, 6));
+  const buoyMaterial = track(new MeshLambertMaterial({ color: 0xffffff }));
+  const ropeMaterial = track(new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+  const red = new Color(0xff4d4d);
+  const white = new Color(0xffffff);
+  const dummy = new Object3D();
 
-  // Letras (columnas) y números (filas): flotan en cian sobre el agua; en el mapa de piedra las dos primeras y las dos
-  // últimas de cada lado van grabadas en los bloques de las esquinas. Cada estilo tiene su atlas de texto.
-  const labels: string[] = [];
-  for (let i = 0; i < size; i += 1) labels.push(cellLabel({ x: i, y: 0 }).replace(/\d+/u, ''));
-  for (let i = 0; i < size; i += 1) labels.push(String(i + 1));
-  const columns = 8;
-  const rows = Math.ceil(labels.length / columns);
-  const cell = 96;
-  const makeAtlas = (fill: string, shadow: string, blur: number, offsetY: number, passes: number): Texture => {
-    const atlas = makeCanvas(columns * cell, rows * cell);
-    if (atlas) {
-      atlas.font = `bold ${Math.round(cell * 0.62)}px Georgia, 'Times New Roman', serif`;
-      atlas.textAlign = 'center';
-      atlas.textBaseline = 'middle';
-      atlas.fillStyle = fill;
-      atlas.shadowColor = shadow;
-      atlas.shadowBlur = blur;
-      atlas.shadowOffsetY = offsetY;
-      for (let pass = 0; pass < passes; pass += 1) {
-        labels.forEach((text, index) => {
-          atlas.fillText(text, (index % columns) * cell + cell / 2, Math.floor(index / columns) * cell + cell * 0.53);
-        });
+  /** Boyas rojas y blancas que se mecen en los puntos dados; con `rope`, unidas por una cuerda en bucle. */
+  const buildBuoys = (parent: Group, points: [number, number][], rope: boolean): void => {
+    const buoys = new InstancedMesh(buoyGeometry, buoyMaterial, points.length);
+    buoys.instanceMatrix.setUsage(DynamicDrawUsage);
+    buoys.frustumCulled = false;
+    points.forEach((_, index) => buoys.setColorAt(index, index % 2 === 0 ? red : white));
+    parent.add(buoys);
+    disposables.push({ dispose: () => buoys.dispose() });
+    if (rope) {
+      const ropeGeometry = new BufferGeometry();
+      const positions: number[] = [];
+      for (const [x, z] of points) positions.push(x, 0.02, z);
+      ropeGeometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+      parent.add(new LineLoop(track(ropeGeometry), ropeMaterial));
+    }
+    const place = (now: number): void => {
+      points.forEach(([x, z], index) => {
+        const bob = Math.sin(now / 600 + index * 1.3);
+        dummy.position.set(x, 0.02 + bob * 0.035, z);
+        dummy.rotation.set(Math.sin(now / 900 + index) * 0.09, 0, Math.cos(now / 800 + index * 2) * 0.09);
+        dummy.updateMatrix();
+        buoys.setMatrixAt(index, dummy.matrix);
+      });
+      buoys.instanceMatrix.needsUpdate = true;
+    };
+    place(0);
+    updaters.push(place);
+  };
+
+  /** Todo lo de un tablero (torres, coordenadas, borde, boyas), en un grupo con su esquina como origen. */
+  const buildBoard = (slot: BoardSlot): void => {
+    const size = slot.size;
+    const mid = size / 2;
+    const boardGroup = new Group();
+    boardGroup.position.set(slot.x, 0, slot.z);
+    group.add(boardGroup);
+    const put = (geometry: BufferGeometry, material: Material, y = 0): Mesh => add(geometry, material, y, boardGroup);
+
+    const frameParts: Parts = [];
+    const foamParts: Parts = [];
+    const corner = frame * 0.5;
+    const corners: [number, number][] = [
+      [-corner, -corner],
+      [size + corner, -corner],
+      [-corner, size + corner],
+      [size + corner, size + corner],
+    ];
+    // Rocas amontonadas junto a cada esquina, por fuera del tablero.
+    const rubble = (x: number, z: number, radius: number): void => {
+      const rock = new DodecahedronGeometry(radius, 0);
+      rock.scale(1 + rng() * 0.3, 0.62 + rng() * 0.2, 1 + rng() * 0.3);
+      rock.rotateY(rng() * 6);
+      rock.translate(x, radius * 0.3, z);
+      frameParts.push(painted(rock, rng() > 0.5 ? BOULDER_DARK : BOULDER_LIGHT));
+    };
+    if (stone) {
+      // Sin marco continuo: bloques de piedra solo en las esquinas (las dos primeras y las dos últimas casillas de cada
+      // lado, con su letra o número grabado), un pedestal con brasero en cada esquina y rocas amontonadas por fuera.
+      // El resto de coordenadas flota sobre el agua. Cada bloque va en tres capas, algo girado y desnivelado.
+      // Cada bloque tiene un borde de luz turquesa donde toca el agua.
+      const stack = (alongX: boolean, x: number, z: number): void => {
+        foamParts.push(flatten(new PlaneGeometry(alongX ? 1.12 : frame + 0.12, alongX ? frame + 0.12 : 1.12), x, 0.012, z));
+        const yaw = (rng() - 0.5) * 0.1;
+        const shift = (rng() - 0.5) * 0.06;
+        // Algunos bloques quedan algo más bajos; ninguno pasa de 0,42 de alto, donde se apoya la letra grabada.
+        const middle = 0.26 - rng() * 0.05;
+        const layer = (length: number, height: number, thickness: number, y: number, hex: number): void => {
+          const geometry = alongX ? new BoxGeometry(length, height, thickness) : new BoxGeometry(thickness, height, length);
+          geometry.rotateY(yaw);
+          geometry.translate(x + (alongX ? 0 : shift), y, z + (alongX ? shift : 0));
+          frameParts.push(painted(geometry, hex));
+        };
+        layer(0.98, 0.22, frame * 0.98, 0, STONE_LOW);
+        layer(0.9, middle, frame * 0.9, 0.11 + middle / 2, rng() > 0.5 ? STONE_A : STONE_B);
+        layer(0.8, 0.05, frame * 0.78, 0.11 + middle + 0.025, STONE_TOP);
+      };
+      const edgeCells = [...new Set([0, 1, size - 2, size - 1])].filter((i) => i >= 0 && i < size);
+      for (const i of edgeCells) {
+        stack(true, i + 0.5, -frame / 2);
+        stack(true, i + 0.5, size + frame / 2);
+        stack(false, -frame / 2, i + 0.5);
+        stack(false, size + frame / 2, i + 0.5);
+      }
+      for (const [cx, cz] of corners) {
+        buildTower(frameParts, foamParts, cx, cz);
+        const outX = cx < 0 ? -1 : 1;
+        const outZ = cz < 0 ? -1 : 1;
+        // Las esquinas del sur quedan delante de la cámara: allí las rocas van a los lados (hacia fuera del tablero) y
+        // no delante, porque de cerca se veían enormes y tapaban las letras.
+        const front = cz > 0;
+        const reachOut = front ? 0.12 : 1;
+        rubble(cx + outX * (0.95 + rng() * 0.3), cz + outZ * (0.15 + rng() * 0.3) * reachOut, 0.52 + rng() * 0.18);
+        rubble(
+          cx + outX * (front ? 1.7 + rng() * 0.4 : 0.1 + rng() * 0.4),
+          cz + outZ * (front ? 0.3 + rng() * 0.4 : 1.05 + rng() * 0.35),
+          0.42 + rng() * 0.14
+        );
+        rubble(cx + outX * (1.5 + rng() * 0.5), cz + outZ * (1.2 + rng() * 0.5) * reachOut, 0.3 + rng() * 0.12);
+        for (let i = 0; i < 4; i += 1) {
+          rubble(cx + outX * (0.4 + rng() * 1.7), cz + outZ * (0.4 + rng() * 1.7) * reachOut, 0.08 + rng() * 0.1);
+        }
+      }
+    } else {
+      // Una torre de piedra con un brasero en cada esquina, rodeada de espuma y algunas rocas. Las coordenadas flotan
+      // sobre el agua y el borde del tablero es solo la última línea de la cuadrícula, algo más clara.
+      for (const [cx, cz] of corners) {
+        buildTower(frameParts, foamParts, cx, cz);
+        // Las torres del sur quedan delante de la cámara: sus rocas van a los lados y pequeñas para no tapar las letras.
+        const outX = cx < 0 ? -1 : 1;
+        const outZ = cz < 0 ? -1 : 1;
+        const front = cz > 0;
+        rubble(cx + outX * (0.8 + rng() * 0.3), cz + outZ * (front ? 0.1 : 0.4) * rng(), 0.3 + rng() * 0.12);
+        rubble(cx + outX * (0.4 + rng() * 0.3), cz + outZ * (front ? 0.5 : 0.9 + rng() * 0.2), 0.2 + rng() * 0.1);
       }
     }
-    const texture = track(new CanvasTexture(atlas?.canvas ?? document.createElement('canvas')));
-    texture.colorSpace = SRGBColorSpace;
-    return texture;
-  };
-  // Las letras de los bloques van grabadas (una sombra las separa de la piedra) y las demás brillan.
-  const blockTexture = stone ? makeAtlas('#d2fff8', 'rgba(6, 28, 38, 0.8)', 4, 3, 1) : null;
-  const floatTexture = makeAtlas('#b8fff6', 'rgba(70, 235, 255, 0.95)', 12, 0, 2);
-  const onBlocks = new Set<number>(stone ? [0, 1, size - 2, size - 1] : []);
-  const blockQuads: Parts = [];
-  const floatQuads: Parts = [];
-  const label = (index: number, x: number, z: number, onBlock: boolean): void => {
-    const quad = new PlaneGeometry(onBlock ? 0.62 : 0.58, onBlock ? 0.62 : 0.58);
-    const uv = quad.getAttribute('uv');
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    for (let i = 0; i < uv.count; i += 1) {
-      uv.setXY(i, (column + uv.getX(i)) / columns, 1 - (row + 1) / rows + uv.getY(i) / rows);
+    const foamMerged = mergeAll(foamParts);
+    if (foamMerged) put(foamMerged, stone ? translucent(0x7ff6ff, 0.6) : translucent(look.surf[0], 0.85, null, look.glowShore));
+    const frameMerged = mergeAll(frameParts);
+    if (frameMerged) put(frameMerged, solid);
+    for (const [cx, cz] of corners) lightFlame(boardGroup, cx, cz);
+
+    // El borde del tablero es solo la última línea de la cuadrícula, un poco más clara; el agua oscura de
+    // alrededor y las coordenadas flotando fuera hacen el resto (no hay muro).
+    const line = 0.07;
+    const edgeLine: Parts = [];
+    edgeLine.push(flatten(new PlaneGeometry(size, line), mid, 0, line / 2));
+    edgeLine.push(flatten(new PlaneGeometry(size, line), mid, 0, size - line / 2));
+    edgeLine.push(flatten(new PlaneGeometry(line, size), line / 2, 0, mid));
+    edgeLine.push(flatten(new PlaneGeometry(line, size), size - line / 2, 0, mid));
+    const edgeLineMerged = mergeAll(edgeLine);
+    if (edgeLineMerged) put(edgeLineMerged, translucent(look.board.grid, 0.8), 0.045);
+
+    // Letras (columnas) y números (filas): flotan en cian sobre el agua; en el mapa de piedra las dos primeras y las dos
+    // últimas de cada lado van grabadas en los bloques de las esquinas. Cada estilo tiene su atlas de texto.
+    const labels: string[] = [];
+    for (let i = 0; i < size; i += 1) labels.push(cellLabel({ x: i, y: 0 }).replace(/\d+/u, ''));
+    for (let i = 0; i < size; i += 1) labels.push(String(i + 1));
+    const columns = 8;
+    const rows = Math.ceil(labels.length / columns);
+    const cell = 96;
+    const makeAtlas = (fill: string, shadow: string, blur: number, offsetY: number, passes: number): Texture => {
+      const atlas = makeCanvas(columns * cell, rows * cell);
+      if (atlas) {
+        atlas.font = `bold ${Math.round(cell * 0.62)}px Georgia, 'Times New Roman', serif`;
+        atlas.textAlign = 'center';
+        atlas.textBaseline = 'middle';
+        atlas.fillStyle = fill;
+        atlas.shadowColor = shadow;
+        atlas.shadowBlur = blur;
+        atlas.shadowOffsetY = offsetY;
+        for (let pass = 0; pass < passes; pass += 1) {
+          labels.forEach((text, index) => {
+            atlas.fillText(text, (index % columns) * cell + cell / 2, Math.floor(index / columns) * cell + cell * 0.53);
+          });
+        }
+      }
+      const texture = track(new CanvasTexture(atlas?.canvas ?? document.createElement('canvas')));
+      texture.colorSpace = SRGBColorSpace;
+      return texture;
+    };
+    // Las letras de los bloques van grabadas (una sombra las separa de la piedra) y las demás brillan.
+    const blockTexture = stone ? makeAtlas('#d2fff8', 'rgba(6, 28, 38, 0.8)', 4, 3, 1) : null;
+    const floatTexture = makeAtlas('#b8fff6', 'rgba(70, 235, 255, 0.95)', 12, 0, 2);
+    const onBlocks = new Set<number>(stone ? [0, 1, size - 2, size - 1] : []);
+    const blockQuads: Parts = [];
+    const floatQuads: Parts = [];
+    const label = (index: number, x: number, z: number, onBlock: boolean): void => {
+      const quad = new PlaneGeometry(onBlock ? 0.62 : 0.58, onBlock ? 0.62 : 0.58);
+      const uv = quad.getAttribute('uv');
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      for (let i = 0; i < uv.count; i += 1) {
+        uv.setXY(i, (column + uv.getX(i)) / columns, 1 - (row + 1) / rows + uv.getY(i) / rows);
+      }
+      flatten(quad, x, onBlock ? 0.43 : 0.05, z);
+      (onBlock ? blockQuads : floatQuads).push(quad);
+    };
+    for (let i = 0; i < size; i += 1) {
+      const onBlock = onBlocks.has(i);
+      label(i, i + 0.5, -frame / 2, onBlock);
+      label(i, i + 0.5, size + frame / 2, onBlock);
+      label(size + i, -frame / 2, i + 0.5, onBlock);
+      label(size + i, size + frame / 2, i + 0.5, onBlock);
     }
-    flatten(quad, x, onBlock ? 0.43 : 0.05, z);
-    (onBlock ? blockQuads : floatQuads).push(quad);
+    const blockMerged = mergeAll(blockQuads);
+    if (blockMerged) {
+      put(blockMerged, track(new MeshBasicMaterial({ map: blockTexture, transparent: true, depthWrite: false })));
+    }
+    const floatMerged = mergeAll(floatQuads);
+    if (floatMerged) {
+      put(
+        floatMerged,
+        track(new MeshBasicMaterial({ map: floatTexture, transparent: true, depthWrite: false, blending: AdditiveBlending }))
+      );
+    }
+
+    // Boyas: dos sueltas junto al marco de piedra, o una cuerda con boyas rodeando el tablero.
+    const buoyPoints: [number, number][] = [];
+    if (stone) {
+      buoyPoints.push([-(frame + 1.6), size * 0.46], [size + frame + 1.4, size * 0.5]);
+    } else {
+      const buoyGap = 2.1;
+      const ringLength = size + buoyGap * 2;
+      const perSide = Math.max(3, Math.ceil(ringLength / 2.2));
+      const step = ringLength / perSide;
+      // En orden de perímetro (norte, este, sur, oeste) para que la cuerda siga el borde.
+      for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap + i * step, -buoyGap]);
+      for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap, -buoyGap + i * step]);
+      for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap - i * step, size + buoyGap]);
+      for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap, size + buoyGap - i * step]);
+    }
+    buildBuoys(boardGroup, buoyPoints, !stone);
   };
-  for (let i = 0; i < size; i += 1) {
-    const onBlock = onBlocks.has(i);
-    label(i, i + 0.5, -frame / 2, onBlock);
-    label(i, i + 0.5, size + frame / 2, onBlock);
-    label(size + i, -frame / 2, i + 0.5, onBlock);
-    label(size + i, size + frame / 2, i + 0.5, onBlock);
-  }
-  const mergeAll = (parts: Parts): BufferGeometry | null => (parts.length > 0 ? mergeGeometries(parts) : null);
-  const blockMerged = mergeAll(blockQuads);
-  if (blockMerged) {
-    add(blockMerged, track(new MeshBasicMaterial({ map: blockTexture, transparent: true, depthWrite: false })));
-  }
-  const floatMerged = mergeAll(floatQuads);
-  if (floatMerged) {
-    add(
-      floatMerged,
-      track(new MeshBasicMaterial({ map: floatTexture, transparent: true, depthWrite: false, blending: AdditiveBlending }))
-    );
+  buildBoard(layout.enemy);
+  buildBoard(layout.mine);
+
+  // ---- La línea que separa los dos mares: una raya luminosa sobre el agua entre dos torres con fuego ----
+  {
+    const along = layout.split === 'x' ? depth : width;
+    const at = dividerAt(layout);
+    const ends: [number, number][] =
+      layout.split === 'x'
+        ? [
+            [at, -frame * 1.5],
+            [at, depth + frame * 1.5],
+          ]
+        : [
+            [-frame * 1.5, at],
+            [width + frame * 1.5, at],
+          ];
+    const strip = layout.split === 'x' ? new PlaneGeometry(0.2, along + frame * 3) : new PlaneGeometry(along + frame * 3, 0.2);
+    const stripCenter: [number, number] = layout.split === 'x' ? [at, centerZ] : [centerX, at];
+    flatten(strip, stripCenter[0], 0, stripCenter[1]);
+    add(strip, translucent(look.board.grid, 0.9, null, true), 0.05);
+    const parts: Parts = [];
+    const foam: Parts = [];
+    for (const [x, z] of ends) buildTower(parts, foam, x, z);
+    const foamMerged = mergeAll(foam);
+    if (foamMerged) add(foamMerged, stone ? translucent(0x7ff6ff, 0.6) : translucent(look.surf[0], 0.85, null, look.glowShore));
+    const towersMerged = mergeAll(parts);
+    if (towersMerged) add(towersMerged, solid);
+    for (const [x, z] of ends) lightFlame(group, x, z);
   }
 
   // ---- Paisaje del mapa elegido: volcanes y ruinas, islas, acantilados, atolón o cementerio de barcos ----
-  const landscape = buildLandscape(theme, { size, half, centerX, centerZ, spread, rng });
+  const landscape = buildLandscape(theme, { width, depth, half, centerX, centerZ, spread, rng });
   for (const item of landscape.disposables) track(item);
   for (const prop of landscape.props) {
     group.add(prop.object);
@@ -525,65 +632,6 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   if (surfMerged) add(surfMerged, translucent(look.surf[0], look.surf[1], null, look.glowShore), 0);
   for (const glow of landscape.glows) addGlow(glow);
 
-  // ---- Boyas: dos sueltas junto al marco de piedra, o una cuerda con boyas rodeando el tablero ----
-  const buoyPoints: [number, number][] = [];
-  if (stone) {
-    buoyPoints.push([-(frame + 1.6), size * 0.46], [size + frame + 1.4, size * 0.5]);
-  } else {
-    const buoyGap = 2.1;
-    const ringLength = size + buoyGap * 2;
-    const perSide = Math.max(3, Math.ceil(ringLength / 2.2));
-    const step = ringLength / perSide;
-    // En orden de perímetro (norte, este, sur, oeste) para que la cuerda siga el borde.
-    for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap + i * step, -buoyGap]);
-    for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap, -buoyGap + i * step]);
-    for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap - i * step, size + buoyGap]);
-    for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap, size + buoyGap - i * step]);
-  }
-  const buoyBody = new SphereGeometry(0.2, 8, 6);
-  buoyBody.scale(1, 0.85, 1);
-  buoyBody.translate(0, 0.04, 0);
-  const buoyMast = new CylinderGeometry(0.025, 0.025, 0.45, 5);
-  buoyMast.translate(0, 0.38, 0);
-  const buoyTop = new SphereGeometry(0.06, 6, 4);
-  buoyTop.translate(0, 0.62, 0);
-  const buoyGeometry = mergeGeometries([buoyBody, buoyMast, buoyTop]);
-  const buoys = new InstancedMesh(
-    track(buoyGeometry ?? new SphereGeometry(0.2, 8, 6)),
-    track(new MeshLambertMaterial({ color: 0xffffff })),
-    buoyPoints.length
-  );
-  buoys.instanceMatrix.setUsage(DynamicDrawUsage);
-  buoys.frustumCulled = false;
-  const red = new Color(0xff4d4d);
-  const white = new Color(0xffffff);
-  buoyPoints.forEach((_, index) => buoys.setColorAt(index, index % 2 === 0 ? red : white));
-  group.add(buoys);
-  if (!stone) {
-    const ropeGeometry = new BufferGeometry();
-    const ropePositions: number[] = [];
-    for (const [x, z] of buoyPoints) ropePositions.push(x, 0.02, z);
-    ropeGeometry.setAttribute('position', new Float32BufferAttribute(ropePositions, 3));
-    const rope = new LineLoop(
-      track(ropeGeometry),
-      track(new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }))
-    );
-    group.add(rope);
-  }
-
-  const dummy = new Object3D();
-  const placeBuoys = (now: number): void => {
-    buoyPoints.forEach(([x, z], index) => {
-      const bob = Math.sin(now / 600 + index * 1.3);
-      dummy.position.set(x, 0.02 + bob * 0.035, z);
-      dummy.rotation.set(Math.sin(now / 900 + index) * 0.09, 0, Math.cos(now / 800 + index * 2) * 0.09);
-      dummy.updateMatrix();
-      buoys.setMatrixAt(index, dummy.matrix);
-    });
-    buoys.instanceMatrix.needsUpdate = true;
-  };
-  placeBuoys(0);
-
   // ---- Nubes (con su sombra en el mar) y gaviotas ----
   const cloudParts: Parts = [];
   const puffs: [number, number, number, number][] = [
@@ -606,14 +654,14 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const shadowMaterial = translucent(0x04243a, 0.18);
   type Cloud = { cloud: Mesh; shadow: Mesh; speed: number };
   const clouds: Cloud[] = [];
-  const span = size * 3.4 + 40;
+  const span = reach * 3.4 + 40;
   for (let i = 0; i < (look.sky ? 5 : 0); i += 1) {
     const scale = (1 + rng() * 0.9) * Math.min(spread, 1.8);
     const cloud = new Mesh(cloudGeometry, cloudMaterial);
     const shadow = new Mesh(shadowGeometry, shadowMaterial);
     cloud.scale.set(scale, scale, scale);
     shadow.scale.set(scale * 2.6, 1, scale * 1.9);
-    cloud.position.set(-span / 2 + centerX + rng() * span, 6 + rng() * 2.2, -4 - rng() * (size * 0.9 + 8) * spread);
+    cloud.position.set(-span / 2 + centerX + rng() * span, 6 + rng() * 2.2, -4 - rng() * (reach * 0.9 + 8) * spread);
     group.add(cloud, shadow);
     clouds.push({ cloud, shadow, speed: 0.25 + rng() * 0.35 });
   }
@@ -653,7 +701,6 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
     const delta = lastTime === 0 ? 16 : Math.min(100, now - lastTime);
     lastTime = now;
     oceanTime.value = now / 1000;
-    placeBuoys(now);
     for (const entry of clouds) {
       entry.cloud.position.x += (entry.speed * delta) / 1000;
       if (entry.cloud.position.x > centerX + span / 2) entry.cloud.position.x = centerX - span / 2;
@@ -677,7 +724,6 @@ export const createScenery = (size: number, theme: SceneTheme): Scenery => {
   const dispose = (): void => {
     group.removeFromParent();
     for (const item of disposables) item.dispose();
-    buoys.dispose();
   };
 
   return { group, haze: look.haze, fog: look.fog, board: look.board, light: look.light, update, dispose };

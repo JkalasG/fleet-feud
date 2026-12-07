@@ -41,11 +41,14 @@ import { buildShipGeometries } from './shipModel.ts';
 type Parts = BufferGeometry[];
 
 export type LandscapeInput = {
-  size: number;
+  /** Extensión de los dos tableros juntos (con el hueco entre ellos): x hacia el este y z hacia el sur. */
+  width: number;
+  depth: number;
+  /** Mitad de la dimensión mayor: la referencia de los anillos de islas. */
   half: number;
   centerX: number;
   centerZ: number;
-  /** Factor para tableros grandes: las distancias y los tamaños crecen con el mar. */
+  /** Factor para mares grandes: las distancias y los tamaños crecen con el mar. */
   spread: number;
   rng: () => number;
 };
@@ -527,9 +530,17 @@ const spiralTexture = (): CanvasTexture => {
   return texture;
 };
 
+/**
+ * Punto a un ángulo (0 = norte, en grados) y una distancia del centro. Las distancias se piensan como "el círculo que
+ * rodea el tablero más un margen"; con dos tableros uno junto al otro el círculo pasa a ser una elipse que rodea el
+ * rectángulo entero, y el margen se mantiene.
+ */
 const polarOf = (input: LandscapeInput, angle: number, distance: number): [number, number] => {
   const radians = (angle * Math.PI) / 180;
-  return [input.centerX + Math.sin(radians) * distance, input.centerZ - Math.cos(radians) * distance];
+  const margin = distance - (input.half + 2.1) * Math.SQRT2;
+  const radiusX = (input.width / 2 + 2.1) * Math.SQRT2 + margin;
+  const radiusZ = (input.depth / 2 + 2.1) * Math.SQRT2 + margin;
+  return [input.centerX + Math.sin(radians) * radiusX, input.centerZ - Math.cos(radians) * radiusZ];
 };
 
 type Spot = { a: number; extra: number; r: number };
@@ -584,8 +595,8 @@ const pick = (list: number[], index: number): number => list[index % list.length
 
 /** Pared del cañón a un lado: tres terrazas que suben hacia fuera, con bandas de roca, hierba, palmeras y antorchas. */
 const cliffWall = (d: Draw, input: LandscapeInput, side: -1 | 1, zStart: number, zEnd: number, inner: number): void => {
-  const { size, rng } = input;
-  const edge = (offset: number): number => (side < 0 ? -offset : size + offset);
+  const { width, rng } = input;
+  const edge = (offset: number): number => (side < 0 ? -offset : width + offset);
   const layer = 1.15;
   for (let row = 0; row < 3; row += 1) {
     for (let z = zStart + rng() * 1.2; z < zEnd; z += 1.55 + rng() * 0.4) {
@@ -668,17 +679,17 @@ const stoneTower = (d: Draw, x: number, z: number, radius: number): void => {
 };
 
 const canyon = (d: Draw, input: LandscapeInput): void => {
-  const { size, rng } = input;
+  const { width, depth, rng } = input;
   const inner = 5.6;
-  const zStart = -(size * 0.8 + 26);
-  const zEnd = size + 12;
+  const zStart = -(depth * 0.8 + 26);
+  const zEnd = depth + 12;
   cliffWall(d, input, -1, zStart, zEnd, inner);
   cliffWall(d, input, 1, zStart, zEnd, inner);
   // Rocas sueltas dentro del canal, con su borde luminoso.
   for (let i = 0; i < 16; i += 1) {
     const side = rng() > 0.5 ? 1 : -1;
-    const x = side < 0 ? -(2.4 + rng() * 2.4) : size + 2.4 + rng() * 2.4;
-    const z = zStart * 0.6 + rng() * (size + 10 - zStart * 0.6);
+    const x = side < 0 ? -(2.4 + rng() * 2.4) : width + 2.4 + rng() * 2.4;
+    const z = zStart * 0.6 + rng() * (depth + 10 - zStart * 0.6);
     const radius = 0.3 + rng() * 0.45;
     rock(d, x, -0.1, z, radius, rng() > 0.5 ? 0xa88b66 : 0x7f8794);
     d.surf.push(flatten(new RingGeometry(radius * 1.2, radius * 1.75, 12), x, -0.05, z));
@@ -1316,16 +1327,19 @@ const embers = (
 
 /**
  * Composición del mapa de lava. Las posiciones se dan en un tablero de referencia de 12 casillas
- * (x hacia el este, z hacia el sur; fuera de 0..12 es agua alrededor) y se adaptan al tamaño real:
- * dentro del tablero se estiran con él y fuera se alejan del borde más cuanto más grande sea el mar.
+ * (x hacia el este, z hacia el sur; fuera de 0..12 es agua alrededor) y se adaptan al tamaño real de los dos tableros
+ * juntos, cada eje con el suyo: dentro se estiran con él y fuera se alejan del borde más cuanto más grande sea el mar.
  */
 const lavaWorld = (d: Draw, input: LandscapeInput, props: Prop[], disposables: { dispose: () => void }[]): void => {
-  const { size } = input;
+  const { width, depth } = input;
   const corner = (input.half + 2.1) * Math.SQRT2;
-  const spread = Math.max(1, size / 12);
+  const spreadX = Math.max(1, width / 12);
+  const spreadZ = Math.max(1, depth / 12);
+  const spread = Math.max(spreadX, spreadZ);
   const grow = Math.min(spread, 1.8);
-  const axis = (v: number): number => (v < 0 ? v * spread : v > 12 ? size + (v - 12) * spread : (v * size) / 12);
-  const at = (rx: number, rz: number): [number, number] => [axis(rx), axis(rz)];
+  const axis = (v: number, extent: number, stretch: number): number =>
+    v < 0 ? v * stretch : v > 12 ? extent + (v - 12) * stretch : (v * extent) / 12;
+  const at = (rx: number, rz: number): [number, number] => [axis(rx, width, spreadX), axis(rz, depth, spreadZ)];
 
   // Dos masas de roca con su río de lava al norte; al sureste, un volcán de cono con ríos por todas sus laderas; al
   // suroeste, la isla con ruinas.

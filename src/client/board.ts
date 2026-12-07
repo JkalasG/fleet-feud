@@ -24,21 +24,22 @@ const COLORS = {
 };
 
 // La casilla se ajusta al espacio libre (ancho y alto), así el mar siempre se ve entero.
-const cellPixels = (size: number, width: number, height: number): number => {
+const cellPixels = (size: number, width: number, height: number, minCell: number): number => {
   const fit = Math.floor(Math.min(width, height) / size);
-  return Math.min(MAX_CELL, Math.max(MIN_CELL, fit));
+  return Math.min(MAX_CELL, Math.max(minCell, fit));
 };
 
 type Overlay = (progress: number) => void;
 
-export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
+/** `minCell`: lado mínimo de la casilla en píxeles (con dos mares en pantalla caben casillas más pequeñas). */
+export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL): SeaView => {
   const wrap = el('div', 'board-wrap');
   const canvas = el('canvas');
   wrap.append(canvas);
   const context = canvas.getContext('2d');
   let current: BoardData | null = null;
   let overlay: Overlay | null = null;
-  let px = MIN_CELL;
+  let px = minCell;
   let frame = 0;
 
   const onClick = (event: MouseEvent): void => {
@@ -148,7 +149,7 @@ export const createBoard = (onSelect: (cell: Cell) => void): SeaView => {
   const paint = (): void => {
     const data = current;
     if (!data || !context) return;
-    px = cellPixels(data.size, wrap.clientWidth - 8, wrap.clientHeight - 8);
+    px = cellPixels(data.size, wrap.clientWidth - 8, wrap.clientHeight - 8, minCell);
     const side = px * data.size;
     const ratio = window.devicePixelRatio || 1;
     const wanted = Math.round(side * ratio);

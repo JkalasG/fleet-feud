@@ -12,6 +12,7 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Fog,
+  Group,
   HemisphereLight,
   InstancedMesh,
   LineBasicMaterial,
@@ -40,12 +41,24 @@ import { el } from './dom.ts';
 import { tr } from './i18n.ts';
 import { createScenery, type Scenery } from './scenery.ts';
 import { buildShipGeometries } from './shipModel.ts';
-import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
+import { seaLayout, splitFor, type BoardSlot, type SeaLayout, type Split } from './layout.ts';
+import {
+  SHIP_COLORS,
+  SIDE_COLORS,
+  type BoardData,
+  type BoardKey,
+  type Duel,
+  type DuelView,
+  type SceneTheme,
+  type SeaEffect,
+} from './seaView.ts';
 
 const TILT = (42 * Math.PI) / 180;
 const FOV = 50;
 /** La vista inicial se aleja este factor sobre el encuadre justo del tablero, para que se vean los alrededores. */
-const START_FAR = 1.25;
+const START_FAR = 1.02;
+/** Distancia de cámara para la que están pensadas las brumas de cada mapa; más lejos, la bruma se aleja con la cámara. */
+const FOG_REF = 18;
 const HAZE = 0x9bdcec;
 const MAX_PARTICLES = 200;
 const SLOW_FPS = 15;
@@ -114,7 +127,8 @@ const boardWaterTexture = (board: { deep: number; shallow: number }): CanvasText
 };
 
 type SceneOptions = {
-  onSelect: (cell: Cell) => void;
+  /** Toque en una casilla de uno de los dos tableros. */
+  onSelect: (board: BoardKey, cell: Cell) => void;
   /** Diseño del mapa con el que arranca. */
   theme: SceneTheme;
   /** El navegador perdió el contexto WebGL (memoria o GPU): el llamador pasa al 2D sin guardar la preferencia. */
@@ -123,9 +137,7 @@ type SceneOptions = {
 
 type Anim = { update: (now: number) => boolean };
 
-const centerOf = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 0.5);
-
-export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOptions): SeaView => {
+export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOptions): DuelView => {
   const renderer = new WebGLRenderer({
     // Suavizado de bordes: sin él, las siluetas de rocas, islas y lava salen dentadas (pixeladas).
     antialias: true,
@@ -158,8 +170,13 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   const camera = new PerspectiveCamera(FOV, 1, 0.5, 400);
   const target = new Vector3(5, 0, 5);
   let distance = 14;
-  let size = 10;
   let theme = initialTheme;
+  // Rango de la bruma del mapa (cerca, lejos); se desplaza con la distancia de la cámara para no tapar mares grandes.
+  let fogBase: [number, number] = [26, 85];
+  // Cómo van los dos tableros en el mapa (de lado o uno sobre otro) depende de la forma de la pantalla.
+  let split: Split = 'x';
+  let layout: SeaLayout | null = null;
+  let duel: Duel | null = null;
 
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -194,129 +211,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     new LineBasicMaterial({ color: 0xe6fffa, transparent: true, opacity: 0.3 })
   );
 
-  let water: Mesh | null = null;
   let waterTexture: CanvasTexture | null = null;
-  let grid: LineSegments | null = null;
   let scenery: Scenery | null = null;
 
-  // Capas con instancing; se recrean cuando cambia el tamaño del mar.
-  type Layers = {
-    fog: InstancedMesh;
-    scan: InstancedMesh;
-    dim: InstancedMesh;
-    preview: InstancedMesh;
-    drops: InstancedMesh;
-    flames: InstancedMesh;
-    embers: InstancedMesh;
-    smoke: InstancedMesh;
-    foam: InstancedMesh;
-    hulls: InstancedMesh;
-    fittings: InstancedMesh;
-    sails: InstancedMesh;
-  };
-  let layers: Layers | null = null;
-
-  const makeLayer = (geometry: BufferGeometry, material: Material, capacity: number): InstancedMesh => {
-    const mesh = new InstancedMesh(geometry, material, capacity);
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-    return mesh;
-  };
-
-  const disposeSea = (): void => {
-    for (const item of [water, grid]) {
-      if (!item) continue;
-      scene.remove(item);
-      item.geometry.dispose();
-    }
-    waterTexture?.dispose();
-    waterTexture = null;
-    scenery?.dispose();
-    scenery = null;
-    if (layers) {
-      for (const mesh of Object.values(layers)) {
-        scene.remove(mesh);
-        mesh.dispose();
-      }
-    }
-  };
-
-  const buildSea = (next: number): void => {
-    disposeSea();
-    size = next;
-
-    // Océano abierto, paisaje del mapa, marco con coordenadas, boyas, nubes y gaviotas.
-    scenery = createScenery(next, theme);
-    scene.add(scenery.group);
-    // La bruma lejana, el fondo, las luces y la cuadrícula toman los colores del mapa.
-    if (scene.fog instanceof Fog) {
-      scene.fog.color.set(scenery.haze);
-      [scene.fog.near, scene.fog.far] = scenery.fog;
-    }
-    renderer.setClearColor(scenery.haze);
-    const { light, board } = scenery;
-    hemisphere.color.set(light.sky);
-    hemisphere.groundColor.set(light.ground);
-    hemisphere.intensity = light.hemisphere;
-    sun.color.set(light.sun);
-    sun.intensity = light.sunPower;
-    sun.position.set(...light.sunAt);
-    gridMaterial.color.set(board.grid);
-    gridMaterial.opacity = board.gridOpacity;
-
-    // Agua del tablero: más clara en los bordes y un poco más profunda hacia el centro.
-    const plane = new PlaneGeometry(next, next);
-    plane.rotateX(-Math.PI / 2);
-    plane.translate(next / 2, 0, next / 2);
-    waterTexture = boardWaterTexture(board);
-    waterMaterial.map = waterTexture;
-    waterMaterial.needsUpdate = true;
-    water = new Mesh(plane, waterMaterial);
-    scene.add(water);
-
-    // Toda la cuadrícula es una sola geometría de líneas.
-    const lines: number[] = [];
-    for (let i = 0; i <= next; i += 1) {
-      lines.push(i, 0.03, 0, i, 0.03, next, 0, 0.03, i, next, 0.03, i);
-    }
-    const gridGeometry = new BufferGeometry();
-    gridGeometry.setAttribute('position', new Float32BufferAttribute(lines, 3));
-    grid = new LineSegments(gridGeometry, gridMaterial);
-    scene.add(grid);
-
-    const cap = next * next + 4;
-    layers = {
-      fog: makeLayer(tileGeometry, flat(0x0b3d56, 0.36), cap),
-      scan: makeLayer(tileGeometry, flat(0xb794f6, 0.3), cap),
-      dim: makeLayer(tileGeometry, flat(0x000000, 0.55), cap),
-      preview: makeLayer(tileGeometry, flat(0xffffff, 0.35), cap),
-      drops: makeLayer(dropGeometry, flat(0xe9f7f2), cap),
-      flames: makeLayer(flameGeometry, flat(0xff7a1a), cap),
-      embers: makeLayer(emberGeometry, flat(0xffd23f), cap),
-      smoke: makeLayer(smokeGeometry, flat(0x2f353c, 0.55), cap * 2),
-      foam: makeLayer(foamGeometry, flat(0xffffff, 0.55), cap),
-      hulls: makeLayer(hullGeometry, shipMaterial, cap),
-      fittings: makeLayer(fittingsGeometry, shipMaterial, cap),
-      sails: makeLayer(sailGeometry, shipMaterial, cap),
-    };
-    layers.fog.position.y = 0.1;
-    layers.scan.position.y = 0.11;
-    layers.dim.position.y = 0.2;
-    layers.preview.position.y = 0.15;
-  };
-
-  // ---- Marcadores sueltos ----
-  const selectionMaterial = track(new MeshBasicMaterial({ color: 0xffffff, wireframe: true }));
-  const selection = new Mesh(track(new BoxGeometry(0.98, 0.3, 0.98)), selectionMaterial);
-  selection.visible = false;
-  scene.add(selection);
-  const ringMaterial = track(new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
-  const ring = new Mesh(track(new RingGeometry(0.5, 0.58, 24)), ringMaterial);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.07;
-  ring.visible = false;
-  scene.add(ring);
   // ---- Disparo: balas en parábola, estela de puntos y guía del arco ----
   const dots = track(dotTexture());
   const shells = new InstancedMesh(track(new SphereGeometry(0.21, 10, 8)), flat(0xffd23f), MAX_SHELLS);
@@ -391,10 +288,6 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
 
   // ---- Estado ----
   const anims: Anim[] = [];
-  // Rumbo del barco que dispara (se queda apuntando al último blanco) y retroceso del cañonazo (de 1 a 0).
-  let gunnerAim: number | null = null;
-  let gunnerKick = 0;
-  let lastGunner: number | null = null;
   // Letreros con el resultado, pegados a la casilla en pantalla mientras duran.
   type Callout = { node: HTMLElement; at: Vector3; start: number };
   const callouts: Callout[] = [];
@@ -405,13 +298,475 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     callouts.push({ node, at: at.clone(), start: performance.now() });
     requestLoop();
   };
-  let moving: { from: Cell; to: Cell } | null = null;
-  let data: BoardData | null = null;
   let quality = 0;
   let disposed = false;
   let raf = 0;
   let lastWave = 0;
   const frameTimes: number[] = [];
+
+  // ---- Dibujo de los datos ----
+  const dummy = new Object3D();
+  // Primero el rumbo (eje Y), después el cabeceo y el balanceo en los ejes del propio barco.
+  dummy.rotation.order = 'YXZ';
+  const tint = new Color();
+
+  const fill = (mesh: InstancedMesh, cells: Cell[], y = 0): void => {
+    cells.forEach((cell, index) => {
+      dummy.position.set(cell.x + 0.5, y, cell.y + 0.5);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.count = cells.length;
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean; mine: boolean; gunner: boolean; heading: number };
+
+  // Cada barco apunta hacia +x con una pequeña variación fija (no cambia entre repintados).
+  const headingFor = (cell: Cell): number => {
+    const noise = Math.sin(cell.x * 12.9898 + cell.y * 78.233) * 43758.5453;
+    return Math.PI / 2 + (noise - Math.floor(noise) - 0.5) * 0.5;
+  };
+
+  // Capas con instancing; cada tablero tiene las suyas y se recrean cuando cambia el mapa o su tamaño.
+  type Layers = {
+    fog: InstancedMesh;
+    scan: InstancedMesh;
+    dim: InstancedMesh;
+    preview: InstancedMesh;
+    drops: InstancedMesh;
+    flames: InstancedMesh;
+    embers: InstancedMesh;
+    smoke: InstancedMesh;
+    foam: InstancedMesh;
+    hulls: InstancedMesh;
+    fittings: InstancedMesh;
+    sails: InstancedMesh;
+  };
+
+  /**
+   * Un tablero dentro del mapa: agua, cuadrícula, casillas, barcos, restos en llamas y marcadores. Vive en un grupo con
+   * su esquina noroeste como origen, así que dentro todo se mide en casillas; `world` pasa a coordenadas del mapa.
+   */
+  const createBoardView = (key: BoardKey) => {
+    const group = new Group();
+    scene.add(group);
+    let slot: BoardSlot = { size: 10, x: 0, z: 0 };
+    let water: Mesh | null = null;
+    let grid: LineSegments | null = null;
+    let layers: Layers | null = null;
+    let data: BoardData | null = null;
+    let shipList: Ship[] = [];
+    let hitCells: Cell[] = [];
+    // Posición y rumbo del barco propio mientras se desliza al moverlo.
+    let glide: { x: number; z: number; heading: number } | null = null;
+    let moving: { from: Cell; to: Cell } | null = null;
+    // Rumbo del barco que dispara (se queda apuntando al último blanco) y retroceso del cañonazo (de 1 a 0).
+    let gunnerAim: number | null = null;
+    let gunnerKick = 0;
+    let lastGunner: number | null = null;
+
+    const materials = {
+      fog: flat(0x0b3d56, 0.36),
+      scan: flat(0xb794f6, 0.3),
+      dim: flat(0x000000, 0.55),
+      preview: flat(0xffffff, 0.35),
+      drops: flat(0xe9f7f2),
+      flames: flat(0xff7a1a),
+      embers: flat(0xffd23f),
+      smoke: flat(0x2f353c, 0.55),
+      foam: flat(0xffffff, 0.55),
+    };
+
+    const selectionMaterial = track(new MeshBasicMaterial({ color: 0xffffff, wireframe: true }));
+    const selection = new Mesh(track(new BoxGeometry(0.98, 0.3, 0.98)), selectionMaterial);
+    selection.visible = false;
+    group.add(selection);
+    const ringMaterial = track(new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }));
+    const ring = new Mesh(track(new RingGeometry(0.5, 0.58, 24)), ringMaterial);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.07;
+    ring.visible = false;
+    group.add(ring);
+
+    const makeLayer = (geometry: BufferGeometry, material: Material, capacity: number): InstancedMesh => {
+      const mesh = new InstancedMesh(geometry, material, capacity);
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return mesh;
+    };
+
+    const dispose = (): void => {
+      for (const item of [water, grid]) {
+        if (!item) continue;
+        group.remove(item);
+        item.geometry.dispose();
+      }
+      water = null;
+      grid = null;
+      if (layers) {
+        for (const mesh of Object.values(layers)) {
+          group.remove(mesh);
+          mesh.dispose();
+        }
+      }
+      layers = null;
+    };
+
+    const build = (next: BoardSlot): void => {
+      dispose();
+      slot = next;
+      const size = next.size;
+      group.position.set(next.x, 0, next.z);
+
+      // Agua del tablero: más clara en los bordes y un poco más profunda hacia el centro.
+      const plane = new PlaneGeometry(size, size);
+      plane.rotateX(-Math.PI / 2);
+      plane.translate(size / 2, 0, size / 2);
+      water = new Mesh(plane, waterMaterial);
+      group.add(water);
+
+      // Toda la cuadrícula es una sola geometría de líneas.
+      const lines: number[] = [];
+      for (let i = 0; i <= size; i += 1) {
+        lines.push(i, 0.03, 0, i, 0.03, size, 0, 0.03, i, size, 0.03, i);
+      }
+      const gridGeometry = new BufferGeometry();
+      gridGeometry.setAttribute('position', new Float32BufferAttribute(lines, 3));
+      grid = new LineSegments(gridGeometry, gridMaterial);
+      group.add(grid);
+
+      const cap = size * size + 4;
+      layers = {
+        fog: makeLayer(tileGeometry, materials.fog, cap),
+        scan: makeLayer(tileGeometry, materials.scan, cap),
+        dim: makeLayer(tileGeometry, materials.dim, cap),
+        preview: makeLayer(tileGeometry, materials.preview, cap),
+        drops: makeLayer(dropGeometry, materials.drops, cap),
+        flames: makeLayer(flameGeometry, materials.flames, cap),
+        embers: makeLayer(emberGeometry, materials.embers, cap),
+        smoke: makeLayer(smokeGeometry, materials.smoke, cap * 2),
+        foam: makeLayer(foamGeometry, materials.foam, cap),
+        hulls: makeLayer(hullGeometry, shipMaterial, cap),
+        fittings: makeLayer(fittingsGeometry, shipMaterial, cap),
+        sails: makeLayer(sailGeometry, shipMaterial, cap),
+      };
+      layers.fog.position.y = 0.1;
+      layers.scan.position.y = 0.11;
+      layers.dim.position.y = 0.2;
+      layers.preview.position.y = 0.15;
+    };
+
+    /** Centro de una casilla en coordenadas del propio tablero y en las del mapa. */
+    const local = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5, 0, cell.y + 0.5);
+    const world = (cell: Cell): Vector3 => new Vector3(cell.x + 0.5 + slot.x, 0, cell.y + 0.5 + slot.z);
+
+    /** Casilla bajo un punto del mapa, o null si el punto cae fuera de este tablero. */
+    const cellAt = (point: Vector3): Cell | null => {
+      const cell = { x: Math.floor(point.x - slot.x), y: Math.floor(point.z - slot.z) };
+      return cell.x < 0 || cell.y < 0 || cell.x >= slot.size || cell.y >= slot.size ? null : cell;
+    };
+
+    // Posición de cada barco; con calidad completa se mecen suavemente sobre las olas.
+    const writeShips = (now: number): void => {
+      const current = layers;
+      if (!current) return;
+      const sway = quality === 0 && now > 0;
+      shipList.forEach((boat, index) => {
+        const gliding = boat.mine ? glide : null;
+        const bob = sway && !boat.sunk ? Math.sin(now / 650 + index * 1.7) : 0;
+        let x = gliding ? gliding.x : boat.cell.x + 0.5;
+        let z = gliding ? gliding.z : boat.cell.y + 0.5;
+        const heading = gliding ? gliding.heading : boat.gunner && gunnerAim !== null ? gunnerAim : boat.heading;
+        // El cañonazo empuja al barco hacia atrás y vuelve.
+        if (boat.gunner && gunnerKick > 0) {
+          x -= Math.sin(heading) * 0.22 * gunnerKick;
+          z -= Math.cos(heading) * 0.22 * gunnerKick;
+        }
+        // Hundido: proa arriba, escorado y bajo el agua. Si no, cabeceo y balanceo suaves.
+        dummy.position.set(x, boat.sunk ? -0.12 : bob * 0.03, z);
+        dummy.rotation.set(boat.sunk ? -0.3 : bob * 0.05, heading, boat.sunk ? 0.5 : Math.cos(now / 800 + index) * 0.04);
+        dummy.scale.setScalar(boat.scale);
+        dummy.updateMatrix();
+        current.hulls.setMatrixAt(index, dummy.matrix);
+        current.fittings.setMatrixAt(index, dummy.matrix);
+        // Los restos pierden las velas.
+        if (boat.sunk) {
+          dummy.scale.setScalar(0.0001);
+          dummy.updateMatrix();
+        }
+        current.sails.setMatrixAt(index, dummy.matrix);
+        // Espuma pegada al agua (sin mecerse); un barco hundido no la tiene.
+        dummy.position.set(x, 0.05, z);
+        dummy.rotation.set(0, heading, 0);
+        dummy.scale.setScalar(boat.sunk ? 0.0001 : boat.scale * (1 + Math.sin(now / 500 + index) * 0.04));
+        dummy.updateMatrix();
+        current.foam.setMatrixAt(index, dummy.matrix);
+      });
+      current.hulls.instanceMatrix.needsUpdate = true;
+      current.fittings.instanceMatrix.needsUpdate = true;
+      current.sails.instanceMatrix.needsUpdate = true;
+      current.foam.instanceMatrix.needsUpdate = true;
+    };
+
+    // Restos en llamas: la llama parpadea y dos bocanadas de humo suben y se disipan.
+    const writeFlames = (now: number): void => {
+      const current = layers;
+      if (!current) return;
+      const animate = quality === 0;
+      hitCells.forEach((cell, index) => {
+        const flicker = animate ? 1 + Math.sin(now / 90 + index * 2.3) * 0.18 + Math.sin(now / 47 + index) * 0.1 : 1;
+        dummy.position.set(cell.x + 0.5, 0.2, cell.y + 0.5);
+        dummy.rotation.set(0, now / 900 + index, 0);
+        dummy.scale.set(1, flicker, 1);
+        dummy.updateMatrix();
+        current.flames.setMatrixAt(index, dummy.matrix);
+        dummy.scale.set(1, flicker * 1.12, 1);
+        dummy.updateMatrix();
+        current.embers.setMatrixAt(index, dummy.matrix);
+        if (!animate) return;
+        for (let puff = 0; puff < 2; puff += 1) {
+          const phase = (now / 2600 + index * 0.37 + puff * 0.5) % 1;
+          dummy.position.set(
+            cell.x + 0.5 + Math.sin(phase * 6 + index) * 0.1,
+            0.6 + phase * 1.2,
+            cell.y + 0.5 + Math.cos(phase * 5 + index) * 0.08
+          );
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(0.001 + Math.sin(Math.PI * phase) * 0.9);
+          dummy.updateMatrix();
+          current.smoke.setMatrixAt(index * 2 + puff, dummy.matrix);
+        }
+      });
+      current.flames.instanceMatrix.needsUpdate = true;
+      current.embers.instanceMatrix.needsUpdate = true;
+      current.smoke.instanceMatrix.needsUpdate = true;
+    };
+
+    const draw = (next: BoardData): void => {
+      data = next;
+      if (!layers) return;
+
+      const known = new Set([...next.hits, ...next.waters, ...next.scanned].map(cellKey));
+      const unknown: Cell[] = [];
+      if (next.fog) {
+        for (let x = 0; x < next.size; x += 1) {
+          for (let y = 0; y < next.size; y += 1) {
+            if (!known.has(cellKey({ x, y }))) unknown.push({ x, y });
+          }
+        }
+      }
+      fill(layers.fog, unknown);
+      fill(layers.scan, next.fog ? next.scanned : []);
+      fill(layers.dim, next.dim);
+      fill(layers.preview, next.preview);
+      fill(layers.drops, next.waters, 0.1);
+      hitCells = next.hits;
+      layers.flames.count = hitCells.length;
+      layers.embers.count = hitCells.length;
+      layers.smoke.count = quality === 0 ? hitCells.length * 2 : 0;
+      writeFlames(performance.now());
+
+      // Barcos: aliados, avistados, restos y el mío. Una capa de cascos, otra de herrajes y otra de velas.
+      const ships: Ship[] = [];
+      for (const ally of next.allies) {
+        ships.push({
+          cell: ally,
+          color: ally.alive ? SIDE_COLORS[next.side] : '#555555',
+          scale: 1.3,
+          sunk: !ally.alive,
+          mine: false,
+          gunner: false,
+          heading: headingFor(ally),
+        });
+      }
+      // Los enemigos avistados miran hacia el lado contrario.
+      for (const cell of next.spotted) {
+        ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, gunner: false, heading: headingFor(cell) + Math.PI });
+      }
+      for (const cell of next.hits) {
+        ships.push({ cell, color: '#3d3d3d', scale: 1.2, sunk: true, mine: false, gunner: false, heading: headingFor(cell) });
+      }
+      if (next.mine) {
+        ships.push({
+          cell: moving ? moving.from : next.mine,
+          color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
+          scale: 1.65,
+          sunk: false,
+          mine: true,
+          gunner: false,
+          heading: Math.PI / 2,
+        });
+      }
+      // En el mar enemigo, tu barco espera delante del tablero (mirando al norte) y de él salen los disparos.
+      if (next.gunner !== null) {
+        if (next.gunner !== lastGunner) gunnerAim = null;
+        ships.push({
+          cell: { x: next.gunner, y: next.size + GUNNER_GAP - 0.5 },
+          color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
+          scale: 1.65,
+          sunk: false,
+          mine: false,
+          gunner: true,
+          heading: Math.PI,
+        });
+      }
+      lastGunner = next.gunner;
+      shipList = ships;
+      ships.forEach((boat, index) => {
+        layers?.hulls.setColorAt(index, tint.set(boat.color));
+        layers?.fittings.setColorAt(index, tint.set(boat.sunk ? '#4d4d4d' : '#ffffff'));
+        layers?.sails.setColorAt(index, tint.set('#fff6e0'));
+      });
+      for (const mesh of [layers.hulls, layers.fittings, layers.sails]) {
+        mesh.count = ships.length;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+      layers.foam.count = ships.length;
+      writeShips(performance.now());
+
+      selection.visible = next.selected !== null;
+      if (next.selected) {
+        selection.position.copy(local(next.selected)).setY(0.15);
+        selectionMaterial.color.set(SIDE_COLORS[next.side]);
+      }
+      ring.visible = next.mine !== null;
+      if (next.mine && !moving) ring.position.copy(local(next.mine)).setY(0.07);
+      ringMaterial.color.set(next.mineSpotted ? '#ff4d6d' : '#ffffff');
+    };
+
+    /** Tu barco se desliza de una casilla a otra. */
+    const glideShip = (from: Cell, to: Cell, begin: number): Promise<void> => {
+      moving = { from, to };
+      const dx = to.x - from.x;
+      const dz = to.y - from.y;
+      const heading = dx === 0 && dz === 0 ? Math.PI / 2 : Math.atan2(dx, dz);
+      return new Promise((resolve) => {
+        anims.push({
+          update: (now) => {
+            const t = Math.min((now - begin) / 1000, 1);
+            const eased = t * t * (3 - 2 * t);
+            const x = from.x + 0.5 + dx * eased;
+            const z = from.y + 0.5 + dz * eased;
+            glide = { x, z, heading };
+            ring.position.set(x, 0.07, z);
+            writeShips(now);
+            if (t < 1) return true;
+            glide = null;
+            moving = null;
+            resolve();
+            return false;
+          },
+        });
+        requestLoop();
+      });
+    };
+
+    /** Onda que se expande desde el centro de la zona escaneada. */
+    const scanWave = (area: Cell[], begin: number): Promise<void> =>
+      new Promise((resolve) => {
+        const wave = new Mesh(track(new RingGeometry(0.9, 1, 32)), flat(0xb794f6, 0.8));
+        wave.rotation.x = -Math.PI / 2;
+        const middle = area[Math.floor(area.length / 2)];
+        if (middle) wave.position.copy(local(middle)).setY(0.25);
+        group.add(wave);
+        anims.push({
+          update: (now) => {
+            const t = Math.min((now - begin) / 1500, 1);
+            wave.scale.setScalar(0.5 + t * 4);
+            if (t < 1) return true;
+            group.remove(wave);
+            resolve();
+            return false;
+          },
+        });
+        requestLoop();
+      });
+
+    /** El barco que dispara (centro de su casilla, en coordenadas del tablero), su rumbo y hacia dónde apunta. */
+    const gunner = (): { x: number; z: number; heading: number; aim: number | null } | null => {
+      const found = shipList.find((boat) => boat.gunner);
+      return found ? { x: found.cell.x + 0.5, z: found.cell.y + 0.5, heading: found.heading, aim: gunnerAim } : null;
+    };
+
+    return {
+      key,
+      group,
+      get slot() {
+        return slot;
+      },
+      get data() {
+        return data;
+      },
+      get ring() {
+        return ring;
+      },
+      get moving() {
+        return moving;
+      },
+      build,
+      dispose,
+      draw,
+      local,
+      world,
+      cellAt,
+      writeShips,
+      writeFlames,
+      glideShip,
+      scanWave,
+      gunner,
+      turnGunner: (heading: number): void => {
+        gunnerAim = heading;
+      },
+      kickGunner: (): void => {
+        gunnerKick = 1;
+      },
+      relaxGunner: (dt: number): void => {
+        if (gunnerKick > 0) gunnerKick = Math.max(0, gunnerKick - dt * 3);
+      },
+      /** Olas del agua del tablero (con calidad completa), barcos y llamas. */
+      waves: (now: number): void => {
+        if (water) {
+          const position = water.geometry.getAttribute('position');
+          for (let i = 0; i < position.count; i += 1) {
+            position.setY(i, Math.sin(now / 700 + position.getX(i) * 0.9 + position.getZ(i) * 0.7) * 0.035);
+          }
+          position.needsUpdate = true;
+        }
+        writeShips(now);
+        writeFlames(now);
+      },
+      /** Sin humo (equipo lento). */
+      clearSmoke: (): void => {
+        if (layers) layers.smoke.count = 0;
+      },
+      pulse: (now: number): void => {
+        if (ring.visible && !moving) ring.scale.setScalar(1 + Math.sin(now / 250) * 0.08);
+      },
+    };
+  };
+
+  const enemy = createBoardView('enemy');
+  const mine = createBoardView('mine');
+  const boards = [enemy, mine];
+
+  const disposeSea = (): void => {
+    for (const board of boards) board.dispose();
+    waterTexture?.dispose();
+    waterTexture = null;
+    scenery?.dispose();
+    scenery = null;
+  };
+
+  // ---- Rótulos de cada mar, pegados a la parte de arriba de su tablero ----
+  const tags = boards.map((board) => {
+    const node = el('div', `board-tag ${board.key}`);
+    wrap.append(node);
+    return { board, node };
+  });
 
   // ---- Cámara ----
   const raycaster = new Raycaster();
@@ -424,21 +779,28 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
 
   const mapContext = minimap.getContext('2d');
   const drawMinimap = (): void => {
-    if (!mapContext || !data) return;
-    const scale = MAP_SIZE / size;
+    if (!mapContext || !duel || !layout) return;
+    const scale = minimap.width / layout.width;
     mapContext.fillStyle = '#06171f';
-    mapContext.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
-    const mark = (cells: Cell[], color: string): void => {
-      mapContext.fillStyle = color;
-      for (const cell of cells) {
-        mapContext.fillRect(cell.x * scale, cell.y * scale, Math.max(2, scale), Math.max(2, scale));
-      }
-    };
-    mark(data.waters, '#e9f7f2');
-    mark(data.hits, '#ffd23f');
-    mark(data.spotted, '#b794f6');
-    mark(data.allies, SIDE_COLORS[data.side]);
-    if (data.mine) mark([data.mine], '#ffffff');
+    mapContext.fillRect(0, 0, minimap.width, minimap.height);
+    for (const board of boards) {
+      const data = board.data;
+      if (!data) continue;
+      const { x, z, size } = board.slot;
+      mapContext.fillStyle = 'rgba(233, 247, 242, 0.1)';
+      mapContext.fillRect(x * scale, z * scale, size * scale, size * scale);
+      const mark = (cells: Cell[], color: string): void => {
+        mapContext.fillStyle = color;
+        for (const cell of cells) {
+          mapContext.fillRect((x + cell.x) * scale, (z + cell.y) * scale, Math.max(2, scale), Math.max(2, scale));
+        }
+      };
+      mark(data.waters, '#e9f7f2');
+      mark(data.hits, '#ffd23f');
+      mark(data.spotted, '#b794f6');
+      mark(data.allies, SIDE_COLORS[data.side]);
+      if (data.mine) mark([data.mine], '#ffffff');
+    }
 
     // Rectángulo con la zona que se está viendo.
     const corners = [new Vector2(-1, -1), new Vector2(1, -1), new Vector2(1, 1), new Vector2(-1, 1)];
@@ -447,10 +809,10 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     mapContext.beginPath();
     corners.forEach((corner, index) => {
       const point = pointOnSea(corner) ?? target;
-      const x = Math.min(Math.max(point.x, 0), size) * scale;
-      const y = Math.min(Math.max(point.z, 0), size) * scale;
-      if (index === 0) mapContext.moveTo(x, y);
-      else mapContext.lineTo(x, y);
+      const px = Math.min(Math.max(point.x, 0), layout?.width ?? 0) * scale;
+      const py = Math.min(Math.max(point.z, 0), layout?.depth ?? 0) * scale;
+      if (index === 0) mapContext.moveTo(px, py);
+      else mapContext.lineTo(px, py);
     });
     mapContext.closePath();
     mapContext.stroke();
@@ -461,12 +823,19 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   };
 
   const placeCamera = (): void => {
-    distance = Math.min(Math.max(distance, 5), size * 2.6 + 14);
-    target.x = Math.min(Math.max(target.x, 0), size);
-    target.z = Math.min(Math.max(target.z, 0), size);
+    const width = layout?.width ?? 10;
+    const depth = layout?.depth ?? 10;
+    distance = Math.min(Math.max(distance, 5), Math.max(width, depth) * 2.6 + 14);
+    target.x = Math.min(Math.max(target.x, 0), width);
+    target.z = Math.min(Math.max(target.z, 0), depth);
     camera.position.set(target.x, distance * Math.sin(TILT), target.z + distance * Math.cos(TILT));
     camera.lookAt(target);
     camera.updateMatrixWorld();
+    if (scene.fog instanceof Fog) {
+      const push = Math.max(0, distance - FOG_REF);
+      scene.fog.near = fogBase[0] + push;
+      scene.fog.far = fogBase[1] + push;
+    }
     drawMinimap();
     requestLoop();
   };
@@ -475,14 +844,41 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   let autoFit = true;
   const fitView = (): void => {
     autoFit = true;
-    // La cámara baja un poco para que se vean las letras del borde de delante y, en el mar enemigo, tu barco, que espera
-    // delante del tablero.
-    target.set(size / 2, 0, size / 2 + (data !== null && data.gunner !== null ? 1.7 : 0.7));
-    // Distancia para que quepa todo el mar según el ancho disponible (aspecto de la pantalla).
-    const half = Math.tan((camera.fov * Math.PI) / 360);
-    const byWidth = (size * 0.54) / (half * Math.max(0.5, camera.aspect));
-    const byDepth = (size * 0.6 * Math.sin(TILT)) / half + 2;
-    distance = Math.max(8, Math.max(byWidth, byDepth)) * START_FAR;
+    const width = layout?.width ?? 10;
+    const depth = layout?.depth ?? 10;
+    // Zona que debe verse entera: los dos tableros, los rótulos por arriba y, por abajo, las letras del borde de
+    // delante y tu barco, que espera delante del tablero enemigo.
+    const front = duel !== null && duel.enemy.gunner !== null ? 2.6 : 1.3;
+    const minX = -0.8;
+    const maxX = width + 0.8;
+    const minZ = -1.6;
+    const maxZ = depth + front;
+    target.set((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+    const corners = [
+      new Vector3(minX, 0, minZ),
+      new Vector3(maxX, 0, minZ),
+      new Vector3(maxX, 0, maxZ),
+      new Vector3(minX, 0, maxZ),
+    ];
+    const probe = new Vector3();
+    // ¿Caben las cuatro esquinas a esta distancia? (con un pequeño margen en los bordes de la pantalla)
+    const fits = (away: number): boolean => {
+      camera.position.set(target.x, away * Math.sin(TILT), target.z + away * Math.cos(TILT));
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      return corners.every((corner) => {
+        probe.copy(corner).project(camera);
+        return Math.abs(probe.x) <= 0.96 && Math.abs(probe.y) <= 0.94;
+      });
+    };
+    let near = 6;
+    let far = Math.max(width, depth) * 2.6 + 14;
+    for (let step = 0; step < 24; step += 1) {
+      const middle = (near + far) / 2;
+      if (fits(middle)) far = middle;
+      else near = middle;
+    }
+    distance = far * START_FAR;
     placeCamera();
   };
 
@@ -560,15 +956,20 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       )
     );
     if (!point) return;
-    const cell = { x: Math.floor(point.x), y: Math.floor(point.z) };
-    if (cell.x < 0 || cell.y < 0 || cell.x >= size || cell.y >= size) return;
-    const now = performance.now();
-    if (now - lastTap < 300) {
-      flyTo(cell.x + 0.5, cell.y + 0.5, 8, 450);
-      autoFit = false;
+    // El toque cae en uno de los dos tableros (o fuera de los dos: no hace nada).
+    for (const board of boards) {
+      const cell = board.cellAt(point);
+      if (!cell) continue;
+      const now = performance.now();
+      if (now - lastTap < 300) {
+        const at = board.world(cell);
+        flyTo(at.x, at.z, 8, 450);
+        autoFit = false;
+      }
+      lastTap = now;
+      onSelect(board.key, cell);
+      return;
     }
-    lastTap = now;
-    onSelect(cell);
   };
 
   const onWheel = (event: WheelEvent): void => {
@@ -579,12 +980,13 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   };
 
   const onMinimap = (event: PointerEvent): void => {
+    if (!layout) return;
     autoFit = false;
     const rect = minimap.getBoundingClientRect();
     target.set(
-      ((event.clientX - rect.left) / rect.width) * size,
+      ((event.clientX - rect.left) / rect.width) * layout.width,
       0,
-      ((event.clientY - rect.top) / rect.height) * size
+      ((event.clientY - rect.top) / rect.height) * layout.depth
     );
     placeCamera();
   };
@@ -621,274 +1023,83 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     )
   );
 
-  // ---- Dibujo de los datos ----
-  const dummy = new Object3D();
-  // Primero el rumbo (eje Y), después el cabeceo y el balanceo en los ejes del propio barco.
-  dummy.rotation.order = 'YXZ';
-  const tint = new Color();
+  // ---- El mapa: océano, paisaje, tablero enemigo y tablero propio, con la forma que toca según la pantalla ----
+  const buildSea = (): void => {
+    if (!duel) return;
+    disposeSea();
+    layout = seaLayout(duel.enemy.size, duel.mine.size, split);
 
-  const fill = (mesh: InstancedMesh, cells: Cell[], y = 0): void => {
-    cells.forEach((cell, index) => {
-      dummy.position.set(cell.x + 0.5, y, cell.y + 0.5);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(index, dummy.matrix);
-    });
-    mesh.count = cells.length;
-    mesh.instanceMatrix.needsUpdate = true;
+    scenery = createScenery(layout, theme);
+    scene.add(scenery.group);
+    // La bruma lejana, el fondo, las luces y la cuadrícula toman los colores del mapa.
+    if (scene.fog instanceof Fog) {
+      scene.fog.color.set(scenery.haze);
+      fogBase = scenery.fog;
+    }
+    renderer.setClearColor(scenery.haze);
+    const { light, board } = scenery;
+    hemisphere.color.set(light.sky);
+    hemisphere.groundColor.set(light.ground);
+    hemisphere.intensity = light.hemisphere;
+    sun.color.set(light.sun);
+    sun.intensity = light.sunPower;
+    sun.position.set(...light.sunAt);
+    gridMaterial.color.set(board.grid);
+    gridMaterial.opacity = board.gridOpacity;
+    waterTexture = boardWaterTexture(board);
+    waterMaterial.map = waterTexture;
+    waterMaterial.needsUpdate = true;
+
+    enemy.build(layout.enemy);
+    mine.build(layout.mine);
+
+    // El minimapa tiene la forma del mapa.
+    const scale = MAP_SIZE / Math.max(layout.width, layout.depth);
+    minimap.width = Math.max(24, Math.round(layout.width * scale));
+    minimap.height = Math.max(24, Math.round(layout.depth * scale));
+    minimap.style.width = `${minimap.width}px`;
+    minimap.style.height = `${minimap.height}px`;
+    // La bruma del mapa nuevo se aplica ya, sin esperar a que se mueva la cámara.
+    placeCamera();
   };
 
-  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean; mine: boolean; gunner: boolean; heading: number };
-  let shipList: Ship[] = [];
-  let hitCells: Cell[] = [];
-  // Posición y rumbo del barco propio mientras se desliza al moverlo.
-  let glide: { x: number; z: number; heading: number } | null = null;
-
-  // Cada barco apunta hacia +x con una pequeña variación fija (no cambia entre repintados).
-  const headingFor = (cell: Cell): number => {
-    const noise = Math.sin(cell.x * 12.9898 + cell.y * 78.233) * 43758.5453;
-    return Math.PI / 2 + (noise - Math.floor(noise) - 0.5) * 0.5;
-  };
-
-  // Posición de cada barco; con calidad completa se mecen suavemente sobre las olas.
-  const writeShips = (now: number): void => {
-    const current = layers;
-    if (!current) return;
-    const sway = quality === 0 && now > 0;
-    shipList.forEach((ship, index) => {
-      const gliding = ship.mine ? glide : null;
-      const bob = sway && !ship.sunk ? Math.sin(now / 650 + index * 1.7) : 0;
-      let x = gliding ? gliding.x : ship.cell.x + 0.5;
-      let z = gliding ? gliding.z : ship.cell.y + 0.5;
-      const heading = gliding ? gliding.heading : ship.gunner && gunnerAim !== null ? gunnerAim : ship.heading;
-      // El cañonazo empuja al barco hacia atrás y vuelve.
-      if (ship.gunner && gunnerKick > 0) {
-        x -= Math.sin(heading) * 0.22 * gunnerKick;
-        z -= Math.cos(heading) * 0.22 * gunnerKick;
-      }
-      // Hundido: proa arriba, escorado y bajo el agua. Si no, cabeceo y balanceo suaves.
-      dummy.position.set(x, ship.sunk ? -0.12 : bob * 0.03, z);
-      dummy.rotation.set(ship.sunk ? -0.3 : bob * 0.05, heading, ship.sunk ? 0.5 : Math.cos(now / 800 + index) * 0.04);
-      dummy.scale.setScalar(ship.scale);
-      dummy.updateMatrix();
-      current.hulls.setMatrixAt(index, dummy.matrix);
-      current.fittings.setMatrixAt(index, dummy.matrix);
-      // Los restos pierden las velas.
-      if (ship.sunk) {
-        dummy.scale.setScalar(0.0001);
-        dummy.updateMatrix();
-      }
-      current.sails.setMatrixAt(index, dummy.matrix);
-      // Espuma pegada al agua (sin mecerse); un barco hundido no la tiene.
-      dummy.position.set(x, 0.05, z);
-      dummy.rotation.set(0, heading, 0);
-      dummy.scale.setScalar(ship.sunk ? 0.0001 : ship.scale * (1 + Math.sin(now / 500 + index) * 0.04));
-      dummy.updateMatrix();
-      current.foam.setMatrixAt(index, dummy.matrix);
-    });
-    current.hulls.instanceMatrix.needsUpdate = true;
-    current.fittings.instanceMatrix.needsUpdate = true;
-    current.sails.instanceMatrix.needsUpdate = true;
-    current.foam.instanceMatrix.needsUpdate = true;
-  };
-
-  // Restos en llamas: la llama parpadea y dos bocanadas de humo suben y se disipan.
-  const writeFlames = (now: number): void => {
-    const current = layers;
-    if (!current) return;
-    const animate = quality === 0;
-    hitCells.forEach((cell, index) => {
-      const flicker = animate ? 1 + Math.sin(now / 90 + index * 2.3) * 0.18 + Math.sin(now / 47 + index) * 0.1 : 1;
-      dummy.position.set(cell.x + 0.5, 0.2, cell.y + 0.5);
-      dummy.rotation.set(0, now / 900 + index, 0);
-      dummy.scale.set(1, flicker, 1);
-      dummy.updateMatrix();
-      current.flames.setMatrixAt(index, dummy.matrix);
-      dummy.scale.set(1, flicker * 1.12, 1);
-      dummy.updateMatrix();
-      current.embers.setMatrixAt(index, dummy.matrix);
-      if (!animate) return;
-      for (let puff = 0; puff < 2; puff += 1) {
-        const phase = (now / 2600 + index * 0.37 + puff * 0.5) % 1;
-        dummy.position.set(
-          cell.x + 0.5 + Math.sin(phase * 6 + index) * 0.1,
-          0.6 + phase * 1.2,
-          cell.y + 0.5 + Math.cos(phase * 5 + index) * 0.08
-        );
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(0.001 + Math.sin(Math.PI * phase) * 0.9);
-        dummy.updateMatrix();
-        current.smoke.setMatrixAt(index * 2 + puff, dummy.matrix);
-      }
-    });
-    current.flames.instanceMatrix.needsUpdate = true;
-    current.embers.instanceMatrix.needsUpdate = true;
-    current.smoke.instanceMatrix.needsUpdate = true;
-  };
-
-  const draw = (next: BoardData): void => {
-    if (disposed) return;
-    data = next;
-    if (next.size !== size || !layers) {
-      buildSea(next.size);
-      fitView();
-    }
-    if (!layers) return;
-
-    const known = new Set([...next.hits, ...next.waters, ...next.scanned].map(cellKey));
-    const unknown: Cell[] = [];
-    if (next.fog) {
-      for (let x = 0; x < next.size; x += 1) {
-        for (let y = 0; y < next.size; y += 1) {
-          if (!known.has(cellKey({ x, y }))) unknown.push({ x, y });
-        }
-      }
-    }
-    fill(layers.fog, unknown);
-    fill(layers.scan, next.fog ? next.scanned : []);
-    fill(layers.dim, next.dim);
-    fill(layers.preview, next.preview);
-    fill(layers.drops, next.waters, 0.1);
-    hitCells = next.hits;
-    layers.flames.count = hitCells.length;
-    layers.embers.count = hitCells.length;
-    layers.smoke.count = quality === 0 ? hitCells.length * 2 : 0;
-    writeFlames(performance.now());
-
-    // Barcos: aliados, avistados, restos y el mío. Una capa de cascos, otra de herrajes y otra de velas.
-    const ships: Ship[] = [];
-    for (const ally of next.allies) {
-      ships.push({
-        cell: ally,
-        color: ally.alive ? SIDE_COLORS[next.side] : '#555555',
-        scale: 1.3,
-        sunk: !ally.alive,
-        mine: false,
-        gunner: false,
-        heading: headingFor(ally),
-      });
-    }
-    // Los enemigos avistados miran hacia el lado contrario.
-    for (const cell of next.spotted) {
-      ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, gunner: false, heading: headingFor(cell) + Math.PI });
-    }
-    for (const cell of next.hits) {
-      ships.push({ cell, color: '#3d3d3d', scale: 1.2, sunk: true, mine: false, gunner: false, heading: headingFor(cell) });
-    }
-    if (next.mine) {
-      ships.push({
-        cell: moving ? moving.from : next.mine,
-        color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
-        scale: 1.65,
-        sunk: false,
-        mine: true,
-        gunner: false,
-        heading: Math.PI / 2,
-      });
-    }
-    // En el mar enemigo, tu barco espera delante del tablero (mirando al norte) y de él salen los disparos.
-    if (next.gunner !== null) {
-      if (next.gunner !== lastGunner) gunnerAim = null;
-      ships.push({
-        cell: { x: next.gunner, y: next.size + GUNNER_GAP - 0.5 },
-        color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
-        scale: 1.65,
-        sunk: false,
-        mine: false,
-        gunner: true,
-        heading: Math.PI,
-      });
-    }
-    lastGunner = next.gunner;
-    shipList = ships;
-    ships.forEach((ship, index) => {
-      layers?.hulls.setColorAt(index, tint.set(ship.color));
-      layers?.fittings.setColorAt(index, tint.set(ship.sunk ? '#4d4d4d' : '#ffffff'));
-      layers?.sails.setColorAt(index, tint.set('#fff6e0'));
-    });
-    for (const mesh of [layers.hulls, layers.fittings, layers.sails]) {
-      mesh.count = ships.length;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
-    layers.foam.count = ships.length;
-    writeShips(performance.now());
-
-    selection.visible = next.selected !== null;
-    if (next.selected) {
-      selection.position.copy(centerOf(next.selected)).setY(0.15);
-      selectionMaterial.color.set(SIDE_COLORS[next.side]);
-    }
-    ring.visible = next.mine !== null;
-    if (next.mine && !moving) ring.position.copy(centerOf(next.mine)).setY(0.07);
-    ringMaterial.color.set(next.mineSpotted ? '#ff4d6d' : '#ffffff');
+  const redraw = (): void => {
+    if (!duel) return;
+    enemy.draw(duel.enemy);
+    mine.draw(duel.mine);
+    for (const tag of tags) tag.node.textContent = duel[tag.board.key].title;
     drawMinimap();
     requestLoop();
+  };
+
+  const draw = (next: Duel): void => {
+    if (disposed) return;
+    duel = next;
+    if (!layout || layout.split !== split || layout.enemy.size !== next.enemy.size || layout.mine.size !== next.mine.size) {
+      buildSea();
+      fitView();
+    }
+    redraw();
   };
 
   // ---- Efectos: disparo, escaneo y movimiento ----
   const play = (effect: SeaEffect): Promise<void> => {
     if (disposed) return Promise.resolve();
     const begin = performance.now();
-
-    if (effect.kind === 'move') {
-      moving = { from: effect.from, to: effect.to };
-      const dx = effect.to.x - effect.from.x;
-      const dz = effect.to.y - effect.from.y;
-      const heading = dx === 0 && dz === 0 ? Math.PI / 2 : Math.atan2(dx, dz);
-      return new Promise((resolve) => {
-        anims.push({
-          update: (now) => {
-            const t = Math.min((now - begin) / 1000, 1);
-            const eased = t * t * (3 - 2 * t);
-            const x = effect.from.x + 0.5 + dx * eased;
-            const z = effect.from.y + 0.5 + dz * eased;
-            glide = { x, z, heading };
-            ring.position.set(x, 0.07, z);
-            writeShips(now);
-            if (t < 1) return true;
-            glide = null;
-            moving = null;
-            resolve();
-            return false;
-          },
-        });
-        requestLoop();
-      });
-    }
-
-    if (effect.kind === 'scan') {
-      const area = effect.cells;
-      return new Promise((resolve) => {
-        const wave = new Mesh(track(new RingGeometry(0.9, 1, 32)), flat(0xb794f6, 0.8));
-        wave.rotation.x = -Math.PI / 2;
-        const middle = area[Math.floor(area.length / 2)];
-        if (middle) wave.position.copy(centerOf(middle)).setY(0.25);
-        scene.add(wave);
-        anims.push({
-          update: (now) => {
-            const t = Math.min((now - begin) / 1500, 1);
-            wave.scale.setScalar(0.5 + t * 4);
-            if (t < 1) return true;
-            scene.remove(wave);
-            resolve();
-            return false;
-          },
-        });
-        requestLoop();
-      });
-    }
+    if (effect.kind === 'move') return mine.glideShip(effect.from, effect.to, begin);
+    if (effect.kind === 'scan') return enemy.scanWave(effect.cells, begin);
 
     const cells = effect.cells;
     // El disparo sale del barco (delante del tablero); sin barco, del centro del borde del mar.
-    const gunner = shipList.find((ship) => ship.gunner);
-    const origin = new Vector3(gunner ? gunner.cell.x + 0.5 : size / 2, 0, gunner ? gunner.cell.y + 0.5 : size + GUNNER_GAP);
+    const { x: slotX, z: slotZ, size } = enemy.slot;
+    const gunner = enemy.gunner();
+    const origin = new Vector3(slotX + (gunner ? gunner.x : size / 2), 0, slotZ + (gunner ? gunner.z : size + GUNNER_GAP));
     const aim = new Vector3();
-    for (const cell of cells) aim.add(centerOf(cell));
+    for (const cell of cells) aim.add(enemy.world(cell));
     if (cells.length > 0) aim.divideScalar(cells.length);
     // El barco gira hacia el blanco, dispara con un retroceso y la bala sigue una parábola hasta la casilla.
     const aimHeading = Math.atan2(aim.x - origin.x, aim.z - origin.z);
-    const fromHeading = gunnerAim ?? gunner?.heading ?? Math.PI;
+    const fromHeading = gunner?.aim ?? gunner?.heading ?? Math.PI;
     const turn = Math.atan2(Math.sin(aimHeading - fromHeading), Math.cos(aimHeading - fromHeading));
     const muzzle = new Vector3(origin.x + Math.sin(aimHeading) * 0.6, 0.8, origin.z + Math.cos(aimHeading) * 0.6);
     // La cámara encuadra el barco y el blanco; al terminar vuelve a la vista de antes.
@@ -901,7 +1112,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     const fireAt = 400;
     const stagger = 55;
     const reach = (end: Vector3): number => Math.hypot(end.x - muzzle.x, end.z - muzzle.z);
-    const flights = cells.map((cell) => Math.min(1500, Math.max(700, 520 + reach(centerOf(cell)) * 55)));
+    const flights = cells.map((cell) => Math.min(1500, Math.max(700, 520 + reach(enemy.world(cell)) * 55)));
     const apexOf = (end: Vector3): number => 1.4 + reach(end) * 0.3;
     const lastLanding = flights.reduce((latest, flight, index) => Math.max(latest, fireAt + index * stagger + flight), 0);
     // En volleys grandes solo algunas balas dejan estela, para no llenar la pantalla de puntos.
@@ -936,11 +1147,11 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
           const elapsed = now - begin;
           if (gunner) {
             const turning = Math.min(1, elapsed / aimTime);
-            gunnerAim = fromHeading + turn * turning * turning * (3 - 2 * turning);
+            enemy.turnGunner(fromHeading + turn * turning * turning * (3 - 2 * turning));
           }
           if (!fired && elapsed >= fireAt) {
             fired = true;
-            gunnerKick = 1;
+            enemy.kickGunner();
             particleMaterial.color.set(0xffe2a0);
             burst(muzzle, 16, 1.4, muzzle.y);
           }
@@ -952,7 +1163,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
           cells.forEach((cell, index) => {
             if (index >= MAX_SHELLS) return;
             const t = (elapsed - fireAt - index * stagger) / (flights[index] ?? 1000);
-            end.copy(centerOf(cell)).setY(0.12);
+            end.copy(enemy.world(cell)).setY(0.12);
             dummy.rotation.set(0, 0, 0);
             if (t >= 0 && t < 1) {
               // Proyectil en parábola: sale del cañón y cae sobre la casilla.
@@ -967,12 +1178,12 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
                 landed.add(index);
                 const water = cell.result !== 'hit';
                 particleMaterial.color.set(water ? 0xe9f7f2 : 0xffd23f);
-                burst(centerOf(cell), water ? 26 : 40, water ? 4.2 : 5);
-                impact = { at: centerOf(cell), start: now, hit: !water };
+                burst(enemy.world(cell), water ? 26 : 40, water ? 4.2 : 5);
+                impact = { at: enemy.world(cell), start: now, hit: !water };
                 shockMaterial.color.set(water ? 0xe9f7f2 : 0xffd23f);
                 if (landed.size === cells.length) {
                   const firstHit = cells.find((candidate) => candidate.result === 'hit');
-                  showCallout(firstHit ? centerOf(firstHit) : new Vector3(aim.x, 0, aim.z), verdict(), hits > 0 ? 'hit' : 'water');
+                  showCallout(firstHit ? enemy.world(firstHit) : new Vector3(aim.x, 0, aim.z), verdict(), hits > 0 ? 'hit' : 'water');
                 }
               }
             }
@@ -981,7 +1192,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
           });
           shells.count = Math.min(cells.length, MAX_SHELLS);
           shells.instanceMatrix.needsUpdate = true;
-          writeShips(now);
+          enemy.writeShips(now);
           if (elapsed < lastLanding + 700) return true;
           shells.count = 0;
           guide.points.visible = false;
@@ -1004,6 +1215,16 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     canvas.style.height = '100%';
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    // Si la pantalla cambia de forma (por ejemplo, al girar el móvil), los tableros cambian de sitio.
+    const wanted = splitFor(camera.aspect);
+    if (wanted !== split) {
+      split = wanted;
+      if (duel) {
+        buildSea();
+        redraw();
+        autoFit = true;
+      }
+    }
     if (autoFit) fitView();
     else placeCamera();
   };
@@ -1020,7 +1241,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     // Equipo lento: se quitan las olas y se baja la resolución, pero nunca se cambia de modo solo.
     if (quality === 0) {
       quality = 1;
-      if (layers) layers.smoke.count = 0;
+      for (const board of boards) board.clearSmoke();
       renderer.setPixelRatio(1);
       resize();
     }
@@ -1073,7 +1294,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     if (alive) particlePositions.needsUpdate = true;
 
     // Estela de la bala (los puntos se apagan solos), retroceso del barco y letreros pegados a su casilla.
-    if (gunnerKick > 0) gunnerKick = Math.max(0, gunnerKick - dt * 3);
+    enemy.relaxGunner(dt);
     for (let i = 0; i < TRAIL_POINTS; i += 1) {
       const left = trailLife[i] ?? 0;
       if (left <= 0) continue;
@@ -1101,16 +1322,20 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       callout.node.style.visibility = projected.z > 1 ? 'hidden' : 'visible';
     }
 
+    // Rótulos de los dos mares: encima del borde norte de cada tablero, siempre dentro de la pantalla.
+    for (const { board, node } of tags) {
+      const { x, z, size } = board.slot;
+      projected.set(x + size / 2, 0.2, z - 1.4).project(camera);
+      const left = Math.min(Math.max((projected.x * 0.5 + 0.5) * wrap.clientWidth, 70), wrap.clientWidth - 70);
+      const top = Math.max((-projected.y * 0.5 + 0.5) * wrap.clientHeight, 30);
+      node.style.transform = `translate(${left}px, ${top}px) translate(-50%, -100%)`;
+      node.style.visibility = projected.z > 1 ? 'hidden' : 'visible';
+    }
+
     // Olas a 30 fps (solo con calidad completa) y anillo pulsante de mi barco.
-    if (quality === 0 && water && now - lastWave > 33) {
+    if (quality === 0 && now - lastWave > 33) {
       lastWave = now;
-      const position = water.geometry.getAttribute('position');
-      for (let i = 0; i < position.count; i += 1) {
-        position.setY(i, Math.sin(now / 700 + position.getX(i) * 0.9 + position.getZ(i) * 0.7) * 0.035);
-      }
-      position.needsUpdate = true;
-      writeShips(now);
-      writeFlames(now);
+      for (const board of boards) board.waves(now);
       scenery?.update(now);
     }
     if (impact) {
@@ -1132,7 +1357,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
         }
       }
     }
-    if (ring.visible && !moving) ring.scale.setScalar(1 + Math.sin(now / 250) * 0.08);
+    for (const board of boards) board.pulse(now);
 
     renderer.render(scene, camera);
     if (anims.length > 0 || alive || impact || callouts.length > 0 || hasLiveParticles() || quality === 0) requestLoop();
@@ -1169,9 +1394,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   const setTheme = (next: SceneTheme): void => {
     if (disposed || next === theme) return;
     theme = next;
-    if (!data) return;
-    buildSea(size);
-    draw(data);
+    if (!duel) return;
+    buildSea();
+    redraw();
   };
 
   return { element: wrap, draw, play, setTheme, dispose };

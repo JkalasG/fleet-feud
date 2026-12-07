@@ -1,13 +1,21 @@
-// Mar jugable: un único contenedor que muestra la escena 3D o el tablero 2D.
+// Mar jugable: un único contenedor que muestra la escena 3D o los dos tableros 2D, siempre los dos mares juntos.
 // three.js se carga con import() dinámico solo al entrar al juego, nunca en la portada.
 import type { Cell } from '../shared/sea.ts';
-import { createBoard } from './board.ts';
 import { el } from './dom.ts';
-import { DEFAULT_THEME, SCENE_THEMES, type BoardData, type SceneTheme, type SeaEffect, type SeaView } from './seaView.ts';
+import { createDuel2d } from './duel2d.ts';
+import {
+  DEFAULT_THEME,
+  SCENE_THEMES,
+  type BoardKey,
+  type Duel,
+  type DuelView,
+  type SceneTheme,
+  type SeaEffect,
+} from './seaView.ts';
 
 export type SeaMode = '2d' | '3d';
 
-export type Sea = SeaView & {
+export type Sea = DuelView & {
   mode: () => SeaMode;
   setMode: (mode: SeaMode) => Promise<void>;
   /** Avisa de cambios de modo (por ejemplo, cuando la calidad automática pasa a 2D). */
@@ -63,17 +71,17 @@ const remember = (mode: SeaMode): void => {
   }
 };
 
-export const createSea = (onSelect: (cell: Cell) => void): Sea => {
+export const createSea = (onSelect: (board: BoardKey, cell: Cell) => void): Sea => {
   const host = el('div', 'sea-host');
-  let current: SeaView | null = null;
+  let current: DuelView | null = null;
   let mode: SeaMode = '2d';
   let theme = savedTheme();
-  let last: BoardData | null = null;
+  let last: Duel | null = null;
   let listener: (mode: SeaMode) => void = () => undefined;
   let generation = 0;
   let lastSignature = '';
 
-  const mount = (view: SeaView, next: SeaMode): void => {
+  const mount = (view: DuelView, next: SeaMode): void => {
     current?.dispose();
     current = view;
     mode = next;
@@ -83,7 +91,7 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
     listener(next);
   };
 
-  const show2d = (): void => mount(createBoard(onSelect), '2d');
+  const show2d = (): void => mount(createDuel2d(onSelect), '2d');
 
   const show3d = async (): Promise<void> => {
     const ticket = (generation += 1);
@@ -107,13 +115,13 @@ export const createSea = (onSelect: (cell: Cell) => void): Sea => {
 
   return {
     element: host,
-    draw: (data) => {
+    draw: (duel) => {
       // Si nada cambió (por ejemplo, el sondeo devolvió lo mismo) no se repinta.
-      const signature = JSON.stringify(data);
+      const signature = JSON.stringify(duel);
       if (signature === lastSignature && current) return;
       lastSignature = signature;
-      last = data;
-      current?.draw(data);
+      last = duel;
+      current?.draw(duel);
     },
     // Si una animación no termina (pestaña oculta, equipo lento), el juego no se queda bloqueado esperándola.
     play: (effect: SeaEffect) =>

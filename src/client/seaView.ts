@@ -13,6 +13,8 @@ export const DEFAULT_THEME: SceneTheme = 'lava';
 
 export type BoardData = {
   size: number;
+  /** Rótulo del mar ("Mar enemigo", "Mi mar"), que se muestra pegado a su tablero. */
+  title: string;
   /** Bando del jugador, para colorear a los aliados. */
   side: Side;
   hits: Cell[];
@@ -48,6 +50,7 @@ export type SeaEffect =
   | { kind: 'scan'; cells: Cell[] }
   | { kind: 'move'; from: Cell; to: Cell };
 
+/** Un tablero suelto (lo usa el 2D, que dibuja cada mar en su propio recuadro). */
 export type SeaView = {
   element: HTMLElement;
   draw: (data: BoardData) => void;
@@ -59,8 +62,29 @@ export type SeaView = {
   dispose: () => void;
 };
 
+/** Los dos mares de la partida: el de los contrincantes (donde se dispara) y el propio (donde se mueve tu barco). */
+export type BoardKey = 'enemy' | 'mine';
+
+export type Duel = { enemy: BoardData; mine: BoardData };
+
+/**
+ * Los dos mares juntos en un solo mapa, uno al lado del otro y separados por una línea. El 3D los pone en la misma
+ * escena (mismo océano y paisaje); el 2D, en un solo marco con los dos tableros.
+ */
+export type DuelView = {
+  element: HTMLElement;
+  draw: (duel: Duel) => void;
+  /** Animación breve (los disparos y escaneos van al mar enemigo, el movimiento al propio); se resuelve al terminar. */
+  play: (effect: SeaEffect) => Promise<void>;
+  /** Cambia el diseño del mapa de fondo (el 2D no lo usa). */
+  setTheme: (theme: SceneTheme) => void;
+  /** Libera listeners, bucles y memoria al cambiar de pantalla. */
+  dispose: () => void;
+};
+
 export const emptyBoard = (size: number, side: Side): BoardData => ({
   size,
+  title: '',
   side,
   hits: [],
   waters: [],

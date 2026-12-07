@@ -1,5 +1,5 @@
 // Pantallas 3 y 4: batalla con el mar enemigo y "Mi mar" (con mover el barco) a la vez, más el modo espía.
-// Los dos mares (3D o 2D) se crean una sola vez: uno al lado del otro, o uno sobre otro en pantallas verticales.
+// Los dos mares van juntos en un solo mapa (3D o 2D), separados por una línea: de lado, o uno sobre otro en pantallas verticales.
 import { context, navigateTo } from '@devvit/web/client';
 import { errorText, move, shoot, spy } from './api.ts';
 import type { ActionApi, PracticeSession } from './practice.ts';
@@ -10,7 +10,7 @@ import { showLeaderboard } from './leaderboard.ts';
 import { showMapPicker } from './mapPicker.ts';
 import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
-import { emptyBoard, type BoardData } from './seaView.ts';
+import { emptyBoard, type BoardData, type Duel } from './seaView.ts';
 import type { GameState } from '../shared/protocol.ts';
 import { areaCells, cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { rankForXp } from '../shared/progression.ts';
@@ -81,20 +81,14 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   let pendingTeam = 0;
   let teamTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // Dos mares a la vez: el enemigo (donde se apunta) y el propio (donde se mueve el barco).
-  const enemySea = createSea((cell) => selectEnemy(cell));
-  const mineSea = createSea((cell) => selectMine(cell));
+  // Un solo mapa con los dos mares: el enemigo (donde se apunta) y el propio (donde se mueve el barco).
+  const sea = createSea((board, cell) => (board === 'enemy' ? selectEnemy(cell) : selectMine(cell)));
 
   const header = el('div', 'topbar');
   const hud = el('div', 'toolbar hud');
   const banner = el('button', 'banner');
   banner.hidden = true;
-  const pane = (kind: 'enemy' | 'mine', title: string, host: HTMLElement): HTMLElement =>
-    el('div', `pane ${kind}`, host, el('span', `pane-title ${kind}`, title));
-  const paneEnemy = pane('enemy', tr('🎯 Enemy sea', '🎯 Mar enemigo'), enemySea.element);
-  const paneMine = pane('mine', tr('⚓ My sea', '⚓ Mi mar'), mineSea.element);
-  // Los dos mares van juntos en un solo marco, separados por una línea.
-  const seas = el('div', 'seas', paneEnemy, paneMine);
+  const seas = el('div', 'seas', sea.element);
   // Debajo de cada mar, su panel: el disparo bajo el enemigo y el barco bajo el propio.
   const firePanel = el('div', 'actions fire-panel');
   const shipPanel = el('div', 'actions ship-panel');
@@ -117,6 +111,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const area = selected ? areaCells(selected, me.alive ? me.shotShape : me.spyShape, sizes().enemy) : [];
     return {
       ...emptyBoard(sizes().enemy, me.side),
+      title: tr('🎯 Enemy sea', '🎯 Mar enemigo'),
       hits: enemy?.shots.filter((s) => s.result === 'hit') ?? [],
       waters: enemy?.shots.filter((s) => s.result === 'water') ?? [],
       spotted: enemy?.spotted ?? [],
@@ -138,6 +133,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const blocked: Cell[] = moveMode ? [...incoming, ...allies, me.cell] : [];
     return {
       ...emptyBoard(sizes().mine, side),
+      title: tr('⚓ My sea', '⚓ Mi mar'),
       hits: incoming.filter((s) => s.result === 'hit'),
       waters: incoming.filter((s) => s.result === 'water'),
       allies,
@@ -153,9 +149,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
 
   const redraw = (): void => {
     const enemy = enemyData();
-    if (enemy) enemySea.draw(enemy);
     const own = mineData();
-    if (own) mineSea.draw(own);
+    if (!enemy || !own) return;
+    const duel: Duel = { enemy, mine: own };
+    sea.draw(duel);
   };
 
   // ---- Barra superior y aviso de "te han localizado" ----
@@ -187,20 +184,16 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       : el('button', 'mode-toggle secondary', '🏆');
     board.setAttribute('aria-label', practice ? tr('Leave practice', 'Salir de la práctica') : tr('Leaderboard', 'Clasificación'));
     board.addEventListener('click', () => (practice ? practice.onExit() : showLeaderboard(state)));
-    const mode = enemySea.mode();
+    const mode = sea.mode();
     const toggle = el('button', 'mode-toggle secondary', mode === '3d' ? '2D' : '3D');
     toggle.addEventListener('click', async () => {
-      const next = mode === '3d' ? '2d' : '3d';
-      await Promise.all([enemySea.setMode(next), mineSea.setMode(next)]);
+      await sea.setMode(mode === '3d' ? '2d' : '3d');
     });
     // Cambiar el diseño del mapa solo tiene sentido en 3D.
     const maps = el('button', 'mode-toggle secondary', '🗺️');
     maps.setAttribute('aria-label', tr('Change map', 'Cambiar mapa'));
     maps.addEventListener('click', () =>
-      showMapPicker(enemySea.theme(), (theme) => {
-        enemySea.setTheme(theme);
-        mineSea.setTheme(theme);
-      })
+      showMapPicker(sea.theme(), (theme) => sea.setTheme(theme))
     );
     header.replaceChildren(el('div', 'scoreboard', score(left, 'left'), el('span', 'vs', 'VS'), score(right, 'right')));
     hud.replaceChildren(
@@ -226,8 +219,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     renderHeader();
     redraw();
   };
-  enemySea.onModeChange(onModeChange);
-  mineSea.onModeChange(onModeChange);
+  sea.onModeChange(onModeChange);
 
   const renderBanner = (): void => {
     const { me } = state;
@@ -458,7 +450,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     try {
       if (me.alive) {
         const response = await act.shoot(cell);
-        await enemySea.play({ kind: 'shot', cells: response.cells });
+        await sea.play({ kind: 'shot', cells: response.cells });
         selected = null;
         apply(response.state);
         if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
@@ -468,14 +460,14 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         else {
           const hits = response.cells.filter((c) => c.result === 'hit').length;
           // En 3D el resultado sale como letrero sobre la casilla; en 2D se avisa con un mensaje.
-          if (enemySea.mode() === '2d') {
+          if (sea.mode() === '2d') {
             toast(hits > 0 ? tr(`💥 ${hits} hit${hits > 1 ? 's' : ''}`, `💥 ${hits} impacto${hits > 1 ? 's' : ''}`) : tr(`💧 Miss at ${cellLabel(cell)}`, `💧 Agua en ${cellLabel(cell)}`));
           }
         }
         if (response.battleOver) setTimeout(openResults, 800);
       } else {
         const response = await act.spy(cell);
-        await enemySea.play({ kind: 'scan', cells: areaCells(cell, me.spyShape, sizes().enemy) });
+        await sea.play({ kind: 'scan', cells: areaCells(cell, me.spyShape, sizes().enemy) });
         selected = null;
         apply(response.state);
         toast(
@@ -510,7 +502,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     renderPanel();
     try {
       const response = await act.move(to);
-      await mineSea.play({ kind: 'move', from: response.from, to: response.to });
+      await sea.play({ kind: 'move', from: response.from, to: response.to });
       moveMode = false;
       moveTarget = null;
       apply(response.state);
@@ -624,8 +616,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       clearInterval(tick);
       document.removeEventListener('keydown', onKey);
       if (teamTimer) clearTimeout(teamTimer);
-      enemySea.dispose();
-      mineSea.dispose();
+      sea.dispose();
     },
   };
 };
