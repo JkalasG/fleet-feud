@@ -16,6 +16,7 @@ import { createThermometer } from './thermometer.ts';
 import type { GameState, MeView, ShootResponse, ShotView } from '../shared/protocol.ts';
 import { areaCells, cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { rankForXp } from '../shared/progression.ts';
+import { SHOT_RECHARGE_MS } from '../shared/rules.ts';
 import type { Side } from '../shared/victory.ts';
 
 type PlayOptions = {
@@ -272,28 +273,57 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   const actionButton = el('button', 'fire');
   const status = el('p', 'status');
 
-  /** Disparos guardados: una bolita por disparo y lo que falta para el siguiente. */
-  const stockLine = (me: MeView): (HTMLElement | string)[] => {
-    const pips = el(
-      'span',
-      'shot-pips',
-      ...Array.from({ length: me.maxShots }, (_, index) => el('i', index < me.shots ? 'pip on' : 'pip'))
-    );
-    const next =
-      me.shots < me.maxShots && !practice
-        ? tr(`+1 in ${formatClock(me.nextActionAt - now())}`, `+1 en ${formatClock(me.nextActionAt - now())}`)
-        : '';
-    // Cada texto en su propio span: en un contenedor flex dos textos seguidos se pegarían en un único elemento.
-    return [pips, el('span', 'shot-count', tr(`${me.shots}/${me.maxShots} shots`, `${me.shots}/${me.maxShots} disparos`)), ...(next ? [el('span', 'shot-next', next)] : [])];
-  };
+  /** Dos tarjetas sobre el botón de disparo: la vida de tu barco y tus disparos guardados. */
+  const fireStats = el('div', 'fire-stats');
 
-  /** Vida de tu barco: corazón, puntos y barra. */
-  const hpLine = (me: MeView): HTMLElement => {
+  /** Vida de tu barco: corazón del color de la vida, puntos y barra. */
+  const hpStat = (me: MeView): HTMLElement => {
     const fraction = Math.max(0, Math.min(1, me.hp / me.maxHp));
+    const color = hpColor(fraction);
+    const heart = icon('heart', 'vital-heart');
+    heart.style.color = color;
     const fill = el('i', 'hp-fill');
     fill.style.setProperty('--hp', String(fraction));
-    fill.style.setProperty('--hp-color', hpColor(fraction));
-    return el('div', 'hp-line', labeled('heart', `${me.hp}/${me.maxHp}`), el('span', 'hp-bar', fill));
+    fill.style.setProperty('--hp-color', color);
+    return el(
+      'div',
+      'vital vital-hp',
+      el(
+        'div',
+        'vital-main',
+        heart,
+        el('div', 'vital-line', el('strong', 'vital-num', `${me.hp}/${me.maxHp}`), el('span', 'vital-label', tr('HP', 'vida')))
+      ),
+      el('span', 'hp-bar', fill)
+    );
+  };
+
+  /** Tus disparos: un proyectil por cada uno (cargado, vacío o recargándose) y lo que falta para el siguiente. */
+  const shotsStat = (me: MeView): HTMLElement => {
+    const recharging = !practice && me.shots < me.maxShots;
+    const left = Math.max(0, Math.min(1, (me.nextActionAt - now()) / SHOT_RECHARGE_MS));
+    const balls = Array.from({ length: me.maxShots }, (_, index) => {
+      if (index < me.shots) return el('i', 'shot-ball on');
+      if (recharging && index === me.shots) {
+        // El hueco que se está recargando va llenando su anillo hasta que llegue el proyectil.
+        const ball = el('i', 'shot-ball charging');
+        ball.style.setProperty('--charge', String(1 - left));
+        return ball;
+      }
+      return el('i', 'shot-ball');
+    });
+    const clock = formatClock(me.nextActionAt - now());
+    return el(
+      'div',
+      'vital vital-shots',
+      el('span', 'shot-balls', ...balls),
+      el(
+        'div',
+        'vital-text',
+        el('div', 'vital-line', el('strong', 'vital-num', `${me.shots}/${me.maxShots}`), el('span', 'vital-label', tr('shots', 'disparos'))),
+        ...(recharging ? [el('span', 'vital-sub', labeled('timer', tr(`+1 in ${clock}`, `+1 en ${clock}`)))] : [])
+      )
+    );
   };
 
   const renderEnemyPanel = (): void => {
@@ -373,9 +403,11 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     // disparos; al pulsar Disparar se queda parado hasta que acabe la jugada. Aquí, los disparos guardados y el botón.
     thermo.element.hidden = false;
     if (!busy) thermo.setRunning(me.actionReady && selected !== null);
-    status.className = 'status shot-stock';
-    status.replaceChildren(...stockLine(me));
-    firePanel.replaceChildren(status, actionButton);
+    fireStats.replaceChildren(hpStat(me), shotsStat(me));
+    // El botón no se saca del panel en cada cuenta atrás: así no se pierde un toque que esté en curso.
+    if (firePanel.firstChild !== fireStats || firePanel.lastChild !== actionButton) {
+      firePanel.replaceChildren(fireStats, actionButton);
+    }
   };
 
   const renderMinePanel = (): void => {
@@ -423,7 +455,6 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         'div',
         'ship-card',
         el('strong', '', labeled('anchor', `${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level}`)),
-        ...(me.alive ? [hpLine(me)] : []),
         el('span', danger ? 'danger' : '', condition),
         el('span', 'moves', moves),
         el('div', 'row', moveButton, edit)
