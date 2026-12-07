@@ -21,22 +21,6 @@ let overlay: HTMLElement | null = null;
 // Modo práctica: mientras está activo, los datos del servidor no sustituyen la pantalla.
 let session: PracticeSession | null = null;
 
-const flag = (name: string): boolean => {
-  try {
-    return localStorage.getItem(`fleet-feud:${name}`) === '1';
-  } catch {
-    return false;
-  }
-};
-
-const setFlag = (name: string): void => {
-  try {
-    localStorage.setItem(`fleet-feud:${name}`, '1');
-  } catch {
-    // Sin almacenamiento: se volverá a ofrecer, no pasa nada.
-  }
-};
-
 const fail = (error: unknown): void => {
   if (error instanceof ClientError && error.code === 'banned') {
     play?.dispose();
@@ -60,7 +44,7 @@ const closeOverlay = (): void => {
   overlay = null;
 };
 
-/** Taller de barcos encima de lo que haya (primera vez o botón Edit). */
+/** Taller de barcos encima de lo que haya (botón Edit). Se entra a batallar con el barco por defecto. */
 const openShipyard = (): void => {
   if (!state || overlay) return;
   const { ship, me } = state;
@@ -75,7 +59,6 @@ const openShipyard = (): void => {
       onSave: async (name, look) => {
         try {
           const response = await saveShip({ name, look });
-          setFlag('ship-built');
           closeOverlay();
           if (response.state) apply(response.state);
           toast(tr('Ship launched!', '¡Barco botado!'), 'anchor');
@@ -85,10 +68,7 @@ const openShipyard = (): void => {
           return false;
         }
       },
-      onSkip: () => {
-        setFlag('ship-built');
-        closeOverlay();
-      },
+      onSkip: closeOverlay,
     })
   );
   overlay = holder;
@@ -102,8 +82,8 @@ const show = (...nodes: HTMLElement[]): void => {
 const onJoin = async (side: Side): Promise<void> => {
   try {
     const response = await join({ side });
+    // Directo a la batalla: el barco se puede personalizar luego con el botón Editar.
     apply(response.state);
-    if (!response.alreadyJoined && !flag('ship-built')) openShipyard();
   } catch (error) {
     fail(error);
   }

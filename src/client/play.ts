@@ -714,8 +714,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       practice
         ? tr('Practice: every time you act, the ghosts answer. Sink all 5 enemy ghosts!', 'Práctica: cada vez que actúas, los fantasmas responden. ¡Hunde a los 5 fantasmas enemigos!')
         : tr(
-            'Tap a square, then press Fire: the thermometer stops and its number is your damage. You keep 3 shots and one charges every 20 min.',
-            'Toca una casilla y pulsa Disparar: el termómetro se para y su número es tu daño. Guardas 3 disparos y se carga uno cada 20 min.'
+            'Tap an enemy square, then FIRE. The thermometer sets your damage.',
+            'Toca una casilla enemiga y pulsa DISPARAR. El termómetro marca tu daño.'
           )
     );
   }

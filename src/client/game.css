@@ -1319,6 +1319,14 @@ body {
   font-size: 15px;
 }
 
+/* En vertical la ayuda va arriba: abajo taparía el botón de disparar, que es justo lo que explica. */
+@media (orientation: portrait) {
+  .hint-bubble {
+    top: 8px;
+    bottom: auto;
+  }
+}
+
 .hint-ok {
   min-height: 36px;
   padding: 0 12px;

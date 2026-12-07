@@ -83,7 +83,7 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
     if (!saved) launch.disabled = false;
   });
 
-  const skip = el('button', 'secondary', tr('Skip →', 'Omitir →'));
+  const skip = el('button', 'secondary', tr('Back', 'Volver'));
   skip.addEventListener('click', onSkip);
 
   validate();
