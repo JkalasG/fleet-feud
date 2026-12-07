@@ -16,8 +16,8 @@ export type SeaLayout = {
   depth: number;
 };
 
-/** Hueco entre los dos tableros: caben las coordenadas, la cuerda de boyas de cada uno y la línea que los separa. */
-export const BOARD_GAP = 7;
+/** Hueco entre los dos tableros: casi pegados, solo cabe la línea luminosa que los separa. */
+export const BOARD_GAP = 1.2;
 
 /** Desde esta proporción ancho/alto de la pantalla los tableros van de lado; por debajo, uno sobre otro. */
 const SIDE_BY_SIDE_ASPECT = 1.25;

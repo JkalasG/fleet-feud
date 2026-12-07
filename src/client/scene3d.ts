@@ -45,6 +45,7 @@ import { seaLayout, splitFor, type BoardSlot, type SeaLayout, type Split } from 
 import {
   SHIP_COLORS,
   SIDE_COLORS,
+  tagColor,
   type BoardData,
   type BoardKey,
   type Duel,
@@ -64,10 +65,8 @@ const MAX_PARTICLES = 200;
 const SLOW_FPS = 15;
 const DEGRADE_AFTER_MS = 3000;
 const MAP_SIZE = 96;
-/** Distancia entre el borde del tablero enemigo y tu barco, que dispara desde fuera. */
-const GUNNER_GAP = 1.7;
 const MAX_SHELLS = 30;
-const GUIDE_POINTS = 36;
+const GUIDE_POINTS = 30;
 const TRAIL_POINTS = 240;
 
 /** Punto redondo y suave: sin esta textura los puntos de WebGL se dibujan como cuadrados. */
@@ -236,7 +235,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     scene.add(points);
     return { points, positions, material };
   };
-  const guide = dotPoints(GUIDE_POINTS, 0xfff2c4, 0.17, 0);
+  const guide = dotPoints(GUIDE_POINTS, 0xffd23f, 11, 0);
+  // La guía mide lo mismo en pantalla se acerque o se aleje la cámara: así siempre se ve como una línea de trazos.
+  guide.material.sizeAttenuation = false;
   guide.points.visible = false;
   const trail = dotPoints(TRAIL_POINTS, 0xffe19a, 0.24, 0.95);
   const trailLife = new Float32Array(TRAIL_POINTS);
@@ -322,7 +323,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     mesh.instanceMatrix.needsUpdate = true;
   };
 
-  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean; mine: boolean; gunner: boolean; heading: number };
+  type Ship = { cell: Cell; color: string; scale: number; sunk: boolean; mine: boolean; heading: number };
 
   // Cada barco apunta hacia +x con una pequeña variación fija (no cambia entre repintados).
   const headingFor = (cell: Cell): number => {
@@ -364,9 +365,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     let glide: { x: number; z: number; heading: number } | null = null;
     let moving: { from: Cell; to: Cell } | null = null;
     // Rumbo del barco que dispara (se queda apuntando al último blanco) y retroceso del cañonazo (de 1 a 0).
-    let gunnerAim: number | null = null;
-    let gunnerKick = 0;
-    let lastGunner: number | null = null;
+    let aim: number | null = null;
+    let kick = 0;
 
     const materials = {
       fog: flat(0x0b3d56, 0.36),
@@ -480,11 +480,11 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
         const bob = sway && !boat.sunk ? Math.sin(now / 650 + index * 1.7) : 0;
         let x = gliding ? gliding.x : boat.cell.x + 0.5;
         let z = gliding ? gliding.z : boat.cell.y + 0.5;
-        const heading = gliding ? gliding.heading : boat.gunner && gunnerAim !== null ? gunnerAim : boat.heading;
+        const heading = gliding ? gliding.heading : boat.mine && aim !== null ? aim : boat.heading;
         // El cañonazo empuja al barco hacia atrás y vuelve.
-        if (boat.gunner && gunnerKick > 0) {
-          x -= Math.sin(heading) * 0.22 * gunnerKick;
-          z -= Math.cos(heading) * 0.22 * gunnerKick;
+        if (boat.mine && kick > 0) {
+          x -= Math.sin(heading) * 0.22 * kick;
+          z -= Math.cos(heading) * 0.22 * kick;
         }
         // Hundido: proa arriba, escorado y bajo el agua. Si no, cabeceo y balanceo suaves.
         dummy.position.set(x, boat.sunk ? -0.12 : bob * 0.03, z);
@@ -579,16 +579,15 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
           scale: 1.3,
           sunk: !ally.alive,
           mine: false,
-          gunner: false,
           heading: headingFor(ally),
         });
       }
       // Los enemigos avistados miran hacia el lado contrario.
       for (const cell of next.spotted) {
-        ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, gunner: false, heading: headingFor(cell) + Math.PI });
+        ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, heading: headingFor(cell) + Math.PI });
       }
       for (const cell of next.hits) {
-        ships.push({ cell, color: '#3d3d3d', scale: 1.2, sunk: true, mine: false, gunner: false, heading: headingFor(cell) });
+        ships.push({ cell, color: '#3d3d3d', scale: 1.2, sunk: true, mine: false, heading: headingFor(cell) });
       }
       if (next.mine) {
         ships.push({
@@ -597,24 +596,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
           scale: 1.65,
           sunk: false,
           mine: true,
-          gunner: false,
           heading: Math.PI / 2,
         });
       }
-      // En el mar enemigo, tu barco espera delante del tablero (mirando al norte) y de él salen los disparos.
-      if (next.gunner !== null) {
-        if (next.gunner !== lastGunner) gunnerAim = null;
-        ships.push({
-          cell: { x: next.gunner, y: next.size + GUNNER_GAP - 0.5 },
-          color: SHIP_COLORS[next.mineColor] ?? '#ffffff',
-          scale: 1.65,
-          sunk: false,
-          mine: false,
-          gunner: true,
-          heading: Math.PI,
-        });
-      }
-      lastGunner = next.gunner;
       shipList = ships;
       ships.forEach((boat, index) => {
         layers?.hulls.setColorAt(index, tint.set(boat.color));
@@ -641,6 +625,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     /** Tu barco se desliza de una casilla a otra. */
     const glideShip = (from: Cell, to: Cell, begin: number): Promise<void> => {
       moving = { from, to };
+      aim = null;
       const dx = to.x - from.x;
       const dz = to.y - from.y;
       const heading = dx === 0 && dz === 0 ? Math.PI / 2 : Math.atan2(dx, dz);
@@ -686,10 +671,11 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
         requestLoop();
       });
 
-    /** El barco que dispara (centro de su casilla, en coordenadas del tablero), su rumbo y hacia dónde apunta. */
-    const gunner = (): { x: number; z: number; heading: number; aim: number | null } | null => {
-      const found = shipList.find((boat) => boat.gunner);
-      return found ? { x: found.cell.x + 0.5, z: found.cell.y + 0.5, heading: found.heading, aim: gunnerAim } : null;
+    /** Tu barco en este tablero: su sitio en el mapa y hacia dónde mira (hacia el último blanco, si apuntó). */
+    const shipAt = (): { at: Vector3; heading: number } | null => {
+      const found = shipList.find((boat) => boat.mine);
+      if (!found) return null;
+      return { at: new Vector3(found.cell.x + 0.5 + slot.x, 0, found.cell.y + 0.5 + slot.z), heading: aim ?? found.heading };
     };
 
     return {
@@ -717,15 +703,15 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       writeFlames,
       glideShip,
       scanWave,
-      gunner,
-      turnGunner: (heading: number): void => {
-        gunnerAim = heading;
+      shipAt,
+      turn: (heading: number): void => {
+        aim = heading;
       },
-      kickGunner: (): void => {
-        gunnerKick = 1;
+      kick: (): void => {
+        kick = 1;
       },
-      relaxGunner: (dt: number): void => {
-        if (gunnerKick > 0) gunnerKick = Math.max(0, gunnerKick - dt * 3);
+      relax: (dt: number): void => {
+        if (kick > 0) kick = Math.max(0, kick - dt * 3);
       },
       /** Olas del agua del tablero (con calidad completa), barcos y llamas. */
       waves: (now: number): void => {
@@ -847,8 +833,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     const width = layout?.width ?? 10;
     const depth = layout?.depth ?? 10;
     // Zona que debe verse entera: los dos tableros, los rótulos por arriba y, por abajo, las letras del borde de
-    // delante y tu barco, que espera delante del tablero enemigo.
-    const front = duel !== null && duel.enemy.gunner !== null ? 2.6 : 1.3;
+    // delante y tu barco, que espera delante.
+    const front = 1.3;
     const minX = -0.8;
     const maxX = width + 0.8;
     const minZ = -1.6;
@@ -1063,11 +1049,62 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     placeCamera();
   };
 
+  /** Punto desde el que sale la bala: delante de la proa de tu barco. */
+  const muzzleAt = (origin: Vector3, heading: number): Vector3 =>
+    new Vector3(origin.x + Math.sin(heading) * 0.6, 0.8, origin.z + Math.cos(heading) * 0.6);
+  const arcApex = (from: Vector3, to: Vector3): number => 1.2 + Math.hypot(to.x - from.x, to.z - from.z) * 0.16;
+
+  /** Guía punteada: dibuja de antemano el arco desde el cañón hasta el blanco. */
+  const setGuide = (from: Vector3, to: Vector3): void => {
+    const end = to.clone().setY(0.12);
+    const apex = arcApex(from, end);
+    const point = new Vector3();
+    for (let i = 0; i < GUIDE_POINTS; i += 1) {
+      arcPoint(from, end, apex, i / (GUIDE_POINTS - 1), point);
+      guide.positions.setXYZ(i, point.x, point.y, point.z);
+    }
+    guide.positions.needsUpdate = true;
+  };
+
+  /** Centro de las casillas que cubriría el disparo (o de la casilla elegida), en el mapa. */
+  const aimPoint = (data: BoardData): Vector3 | null => {
+    const cells = data.preview.length > 0 ? data.preview : data.selected ? [data.selected] : [];
+    if (cells.length === 0) return null;
+    const middle = new Vector3();
+    for (const cell of cells) middle.add(enemy.world(cell));
+    return middle.divideScalar(cells.length);
+  };
+
+  // Mientras apuntas, tu barco gira hacia la casilla elegida y la guía dibuja el arco hasta ella.
+  let shooting = false;
+  const refreshAim = (): void => {
+    if (shooting) return;
+    const ship = mine.shipAt();
+    const data = duel?.enemy;
+    const point = data ? aimPoint(data) : null;
+    const moving = duel !== null && duel.mine.selected !== null;
+    if (!duel || duel.enemy.gunner === null || !ship || !point || moving) {
+      guide.points.visible = false;
+      return;
+    }
+    const heading = Math.atan2(point.x - ship.at.x, point.z - ship.at.z);
+    mine.turn(heading);
+    mine.writeShips(performance.now());
+    setGuide(muzzleAt(ship.at, heading), point);
+    guide.material.opacity = 0.85;
+    guide.points.visible = true;
+  };
+
   const redraw = (): void => {
     if (!duel) return;
     enemy.draw(duel.enemy);
     mine.draw(duel.mine);
-    for (const tag of tags) tag.node.textContent = duel[tag.board.key].title;
+    for (const tag of tags) {
+      const data = duel[tag.board.key];
+      tag.node.textContent = data.title;
+      tag.node.style.setProperty('--tag', tagColor(tag.board.key, data.side));
+    }
+    refreshAim();
     drawMinimap();
     requestLoop();
   };
@@ -1090,18 +1127,18 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     if (effect.kind === 'scan') return enemy.scanWave(effect.cells, begin);
 
     const cells = effect.cells;
-    // El disparo sale del barco (delante del tablero); sin barco, del centro del borde del mar.
-    const { x: slotX, z: slotZ, size } = enemy.slot;
-    const gunner = enemy.gunner();
-    const origin = new Vector3(slotX + (gunner ? gunner.x : size / 2), 0, slotZ + (gunner ? gunner.z : size + GUNNER_GAP));
+    // El disparo sale de tu barco (en el tablero aliado) y cruza el mapa hasta el enemigo.
+    const ship = mine.shipAt();
+    const { x: boardX, z: boardZ, size } = mine.slot;
+    const origin = ship ? ship.at : new Vector3(boardX + size / 2, 0, boardZ + size / 2);
     const aim = new Vector3();
     for (const cell of cells) aim.add(enemy.world(cell));
     if (cells.length > 0) aim.divideScalar(cells.length);
     // El barco gira hacia el blanco, dispara con un retroceso y la bala sigue una parábola hasta la casilla.
     const aimHeading = Math.atan2(aim.x - origin.x, aim.z - origin.z);
-    const fromHeading = gunner?.aim ?? gunner?.heading ?? Math.PI;
+    const fromHeading = ship?.heading ?? Math.PI / 2;
     const turn = Math.atan2(Math.sin(aimHeading - fromHeading), Math.cos(aimHeading - fromHeading));
-    const muzzle = new Vector3(origin.x + Math.sin(aimHeading) * 0.6, 0.8, origin.z + Math.cos(aimHeading) * 0.6);
+    const muzzle = muzzleAt(origin, aimHeading);
     // La cámara encuadra el barco y el blanco; al terminar vuelve a la vista de antes.
     const focus = cells[0];
     const before = { x: target.x, z: target.z, distance };
@@ -1113,7 +1150,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     const stagger = 55;
     const reach = (end: Vector3): number => Math.hypot(end.x - muzzle.x, end.z - muzzle.z);
     const flights = cells.map((cell) => Math.min(1500, Math.max(700, 520 + reach(enemy.world(cell)) * 55)));
-    const apexOf = (end: Vector3): number => 1.4 + reach(end) * 0.3;
+    const apexOf = (end: Vector3): number => arcApex(muzzle, end);
     const lastLanding = flights.reduce((latest, flight, index) => Math.max(latest, fireAt + index * stagger + flight), 0);
     // En volleys grandes solo algunas balas dejan estela, para no llenar la pantalla de puntos.
     const trailEvery = Math.max(1, Math.ceil(cells.length / 5));
@@ -1121,13 +1158,9 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     const end = new Vector3();
 
     // Guía: puntos que dibujan de antemano el arco hacia el centro del blanco.
+    shooting = true;
+    setGuide(muzzle, aim);
     aim.y = 0.12;
-    const guideApex = apexOf(aim);
-    for (let i = 0; i < GUIDE_POINTS; i += 1) {
-      arcPoint(muzzle, aim, guideApex, i / (GUIDE_POINTS - 1), point);
-      guide.positions.setXYZ(i, point.x, point.y, point.z);
-    }
-    guide.positions.needsUpdate = true;
 
     const hits = cells.filter((cell) => cell.result === 'hit').length;
     const single = cells.length === 1 && focus ? cellLabel(focus) : null;
@@ -1145,13 +1178,13 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       anims.push({
         update: (now) => {
           const elapsed = now - begin;
-          if (gunner) {
+          if (ship) {
             const turning = Math.min(1, elapsed / aimTime);
-            enemy.turnGunner(fromHeading + turn * turning * turning * (3 - 2 * turning));
+            mine.turn(fromHeading + turn * turning * turning * (3 - 2 * turning));
           }
           if (!fired && elapsed >= fireAt) {
             fired = true;
-            enemy.kickGunner();
+            mine.kick();
             particleMaterial.color.set(0xffe2a0);
             burst(muzzle, 16, 1.4, muzzle.y);
           }
@@ -1192,9 +1225,10 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
           });
           shells.count = Math.min(cells.length, MAX_SHELLS);
           shells.instanceMatrix.needsUpdate = true;
-          enemy.writeShips(now);
+          mine.writeShips(now);
           if (elapsed < lastLanding + 700) return true;
           shells.count = 0;
+          shooting = false;
           guide.points.visible = false;
           if (focus) flyTo(before.x, before.z, before.distance, 700);
           resolve();
@@ -1294,7 +1328,7 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     if (alive) particlePositions.needsUpdate = true;
 
     // Estela de la bala (los puntos se apagan solos), retroceso del barco y letreros pegados a su casilla.
-    enemy.relaxGunner(dt);
+    mine.relax(dt);
     for (let i = 0; i < TRAIL_POINTS; i += 1) {
       const left = trailLife[i] ?? 0;
       if (left <= 0) continue;

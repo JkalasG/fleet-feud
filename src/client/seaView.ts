@@ -13,7 +13,7 @@ export const DEFAULT_THEME: SceneTheme = 'lava';
 
 export type BoardData = {
   size: number;
-  /** Rótulo del mar ("Mar enemigo", "Mi mar"), que se muestra pegado a su tablero. */
+  /** Rótulo del mar ("ENEMIGO", "ALIADO"), que se muestra pegado a su tablero. */
   title: string;
   /** Bando del jugador, para colorear a los aliados. */
   side: Side;
@@ -28,8 +28,8 @@ export type BoardData = {
   /** Tu propio barco (solo se dibuja en "Mi mar"). */
   mine: Cell | null;
   /**
-   * Columna (de 0 al tamaño del mar) desde la que dispara tu barco en el mar enemigo: se dibuja delante del tablero,
-   * fuera de él, y de ahí sale cada disparo. `null` si no se dispara (espías, "Mi mar").
+   * Solo en el mar enemigo y si se puede disparar (`null` para espías). El 3D hace salir los disparos de tu barco, en el
+   * tablero aliado; el 2D los hace salir de esta columna (de 0 al tamaño del mar), por debajo del tablero.
    */
   gunner: number | null;
   /** Color de tu barco (nombre de pieza básica). */
@@ -114,3 +114,7 @@ export const SHIP_COLORS: Record<string, string> = {
 };
 
 export const SIDE_COLORS: Record<Side, string> = { A: '#ff6b57', B: '#5cc8ff' };
+
+/** Color del rótulo de cada mar: el de tu bando para el aliado y el del contrario para el enemigo. */
+export const tagColor = (key: BoardKey, side: Side): string =>
+  SIDE_COLORS[key === 'mine' ? side : side === 'A' ? 'B' : 'A'];

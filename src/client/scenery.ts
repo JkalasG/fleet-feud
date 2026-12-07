@@ -384,8 +384,11 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
     updaters.push(place);
   };
 
-  /** Todo lo de un tablero (torres, coordenadas, borde, boyas), en un grupo con su esquina como origen. */
-  const buildBoard = (slot: BoardSlot): void => {
+  /**
+   * Todo lo de un tablero (torres, coordenadas, borde), en un grupo con su esquina como origen. `inner` es el lado que
+   * toca al otro tablero: ahí no hay torres, bloques ni coordenadas, solo la línea que los separa.
+   */
+  const buildBoard = (slot: BoardSlot, inner: 'north' | 'east' | 'south' | 'west'): void => {
     const size = slot.size;
     const mid = size / 2;
     const boardGroup = new Group();
@@ -396,12 +399,17 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
     const frameParts: Parts = [];
     const foamParts: Parts = [];
     const corner = frame * 0.5;
-    const corners: [number, number][] = [
-      [-corner, -corner],
-      [size + corner, -corner],
-      [-corner, size + corner],
-      [size + corner, size + corner],
-    ];
+    const corners = (
+      [
+        [-corner, -corner],
+        [size + corner, -corner],
+        [-corner, size + corner],
+        [size + corner, size + corner],
+      ] as [number, number][]
+    ).filter(
+      ([cx, cz]) =>
+        !(inner === 'west' && cx < 0) && !(inner === 'east' && cx > 0) && !(inner === 'north' && cz < 0) && !(inner === 'south' && cz > 0)
+    );
     // Rocas amontonadas junto a cada esquina, por fuera del tablero.
     const rubble = (x: number, z: number, radius: number): void => {
       const rock = new DodecahedronGeometry(radius, 0);
@@ -433,10 +441,10 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
       };
       const edgeCells = [...new Set([0, 1, size - 2, size - 1])].filter((i) => i >= 0 && i < size);
       for (const i of edgeCells) {
-        stack(true, i + 0.5, -frame / 2);
-        stack(true, i + 0.5, size + frame / 2);
-        stack(false, -frame / 2, i + 0.5);
-        stack(false, size + frame / 2, i + 0.5);
+        if (inner !== 'north') stack(true, i + 0.5, -frame / 2);
+        if (inner !== 'south') stack(true, i + 0.5, size + frame / 2);
+        if (inner !== 'west') stack(false, -frame / 2, i + 0.5);
+        if (inner !== 'east') stack(false, size + frame / 2, i + 0.5);
       }
       for (const [cx, cz] of corners) {
         buildTower(frameParts, foamParts, cx, cz);
@@ -534,10 +542,10 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
     };
     for (let i = 0; i < size; i += 1) {
       const onBlock = onBlocks.has(i);
-      label(i, i + 0.5, -frame / 2, onBlock);
-      label(i, i + 0.5, size + frame / 2, onBlock);
-      label(size + i, -frame / 2, i + 0.5, onBlock);
-      label(size + i, size + frame / 2, i + 0.5, onBlock);
+      if (inner !== 'north') label(i, i + 0.5, -frame / 2, onBlock);
+      if (inner !== 'south') label(i, i + 0.5, size + frame / 2, onBlock);
+      if (inner !== 'west') label(size + i, -frame / 2, i + 0.5, onBlock);
+      if (inner !== 'east') label(size + i, size + frame / 2, i + 0.5, onBlock);
     }
     const blockMerged = mergeAll(blockQuads);
     if (blockMerged) {
@@ -551,25 +559,31 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
       );
     }
 
-    // Boyas: dos sueltas junto al marco de piedra, o una cuerda con boyas rodeando el tablero.
+  };
+  buildBoard(layout.enemy, layout.split === 'x' ? 'east' : 'north');
+  buildBoard(layout.mine, layout.split === 'x' ? 'west' : 'south');
+
+  // Boyas: dos sueltas junto al marco de piedra, o una sola cuerda con boyas rodeando los dos tableros juntos.
+  {
     const buoyPoints: [number, number][] = [];
     if (stone) {
-      buoyPoints.push([-(frame + 1.6), size * 0.46], [size + frame + 1.4, size * 0.5]);
+      buoyPoints.push([-(frame + 1.6), depth * 0.46], [width + frame + 1.4, depth * 0.5]);
     } else {
       const buoyGap = 2.1;
-      const ringLength = size + buoyGap * 2;
-      const perSide = Math.max(3, Math.ceil(ringLength / 2.2));
-      const step = ringLength / perSide;
+      const ringWidth = width + buoyGap * 2;
+      const ringDepth = depth + buoyGap * 2;
+      const perX = Math.max(3, Math.ceil(ringWidth / 2.2));
+      const perZ = Math.max(3, Math.ceil(ringDepth / 2.2));
+      const stepX = ringWidth / perX;
+      const stepZ = ringDepth / perZ;
       // En orden de perímetro (norte, este, sur, oeste) para que la cuerda siga el borde.
-      for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap + i * step, -buoyGap]);
-      for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap, -buoyGap + i * step]);
-      for (let i = 0; i < perSide; i += 1) buoyPoints.push([size + buoyGap - i * step, size + buoyGap]);
-      for (let i = 0; i < perSide; i += 1) buoyPoints.push([-buoyGap, size + buoyGap - i * step]);
+      for (let i = 0; i < perX; i += 1) buoyPoints.push([-buoyGap + i * stepX, -buoyGap]);
+      for (let i = 0; i < perZ; i += 1) buoyPoints.push([width + buoyGap, -buoyGap + i * stepZ]);
+      for (let i = 0; i < perX; i += 1) buoyPoints.push([width + buoyGap - i * stepX, depth + buoyGap]);
+      for (let i = 0; i < perZ; i += 1) buoyPoints.push([-buoyGap, depth + buoyGap - i * stepZ]);
     }
-    buildBuoys(boardGroup, buoyPoints, !stone);
-  };
-  buildBoard(layout.enemy);
-  buildBoard(layout.mine);
+    buildBuoys(group, buoyPoints, !stone);
+  }
 
   // ---- La línea que separa los dos mares: una raya luminosa sobre el agua entre dos torres con fuego ----
   {
@@ -578,14 +592,14 @@ export const createScenery = (layout: SeaLayout, theme: SceneTheme): Scenery => 
     const ends: [number, number][] =
       layout.split === 'x'
         ? [
-            [at, -frame * 1.5],
-            [at, depth + frame * 1.5],
+            [at, -frame],
+            [at, depth + frame],
           ]
         : [
-            [-frame * 1.5, at],
-            [width + frame * 1.5, at],
+            [-frame, at],
+            [width + frame, at],
           ];
-    const strip = layout.split === 'x' ? new PlaneGeometry(0.2, along + frame * 3) : new PlaneGeometry(along + frame * 3, 0.2);
+    const strip = layout.split === 'x' ? new PlaneGeometry(0.2, along + frame * 2) : new PlaneGeometry(along + frame * 2, 0.2);
     const stripCenter: [number, number] = layout.split === 'x' ? [at, centerZ] : [centerX, at];
     flatten(strip, stripCenter[0], 0, stripCenter[1]);
     add(strip, translucent(look.board.grid, 0.9, null, true), 0.05);

@@ -111,7 +111,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const area = selected ? areaCells(selected, me.alive ? me.shotShape : me.spyShape, sizes().enemy) : [];
     return {
       ...emptyBoard(sizes().enemy, me.side),
-      title: tr('🎯 Enemy sea', '🎯 Mar enemigo'),
+      title: tr('🎯 ENEMY', '🎯 ENEMIGO'),
       hits: enemy?.shots.filter((s) => s.result === 'hit') ?? [],
       waters: enemy?.shots.filter((s) => s.result === 'water') ?? [],
       spotted: enemy?.spotted ?? [],
@@ -133,7 +133,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const blocked: Cell[] = moveMode ? [...incoming, ...allies, me.cell] : [];
     return {
       ...emptyBoard(sizes().mine, side),
-      title: tr('⚓ My sea', '⚓ Mi mar'),
+      title: tr('⚓ ALLY', '⚓ ALIADO'),
       hits: incoming.filter((s) => s.result === 'hit'),
       waters: incoming.filter((s) => s.result === 'water'),
       allies,

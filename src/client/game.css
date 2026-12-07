@@ -657,24 +657,16 @@ body {
   z-index: 3;
   top: 0;
   left: 0;
-  padding: 4px 11px;
+  padding: 5px 14px;
   border-radius: 999px;
-  background: rgba(4, 26, 36, 0.72);
-  border: 1px solid rgba(233, 247, 242, 0.3);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  font-size: 12px;
+  background: rgba(4, 26, 36, 0.82);
+  border: 2px solid var(--tag, rgba(233, 247, 242, 0.4));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), 0 0 14px color-mix(in srgb, var(--tag, transparent) 45%, transparent);
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.3px;
+  letter-spacing: 1px;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.board-tag.enemy {
-  border-color: rgba(255, 210, 63, 0.7);
-}
-
-.board-tag.mine {
-  border-color: rgba(92, 200, 255, 0.7);
 }
 
 /* Plan B en 2D: un solo marco con los dos tableros, de lado o uno sobre otro, separados por una línea. */
