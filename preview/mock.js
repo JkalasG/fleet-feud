@@ -5,17 +5,22 @@ localStorage.setItem('fleet-feud:mode', q.get('mode') ?? '3d');
 localStorage.setItem('fleet-feud:lang', q.get('lang') ?? 'en');
 // ?theme=lava|archipelago|canyon|atoll|graveyard elige el mapa de fondo (también se cambia con el botón 🗺️).
 localStorage.setItem('fleet-feud:map', q.get('theme') ?? 'lava');
-for (const k of ['aim', 'mine', 'after-shot', 'spy']) localStorage.setItem(`fleet-feud:hint:${k}`, '1');
+// ?hints=1 deja salir las ayudas de primera vez (por defecto se marcan como vistas).
+if (!q.get('hints')) for (const k of ['aim', 'mine', 'after-shot', 'spy']) localStorage.setItem(`fleet-feud:hint:${k}`, '1');
+// Cada captura parte de cero: la tarjeta de fin de sesión sale una vez al día y por dispositivo.
+for (const k of Object.keys(localStorage)) if (k.startsWith('fleet-feud:seen:session-')) localStorage.removeItem(k);
+// Snoovatar de ejemplo (cuerpo entero sobre fondo transparente, como los de Reddit). ?avatar=none simula un usuario sin avatar.
+const SNOO = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="380" height="600" viewBox="0 0 380 600"><rect x="95" y="215" width="190" height="240" rx="60" fill="#ff4500"/><rect x="120" y="440" width="60" height="150" rx="20" fill="#2b3a67"/><rect x="200" y="440" width="60" height="150" rx="20" fill="#2b3a67"/><circle cx="190" cy="120" r="85" fill="#ffd8b8"/><path d="M100 110 Q190 0 280 110 Q250 60 190 62 Q130 60 100 110Z" fill="#3b2314"/><circle cx="160" cy="125" r="9" fill="#222"/><circle cx="220" cy="125" r="9" fill="#222"/><path d="M160 160 Q190 185 220 160" stroke="#a23" stroke-width="7" fill="none" stroke-linecap="round"/></svg>');
 
 const now = Date.now();
 const battle = {
   day: '2026-12-02', question: 'Pineapple on pizza?', optionA: 'Pineapple', optionB: 'No Pineapple',
-  emojiA: '🍍', emojiB: '🚫', suggestedBy: '', status: 'open', endsAt: now + 5 * 3600e3,
+  emojiA: '🍍', emojiB: '🚫', suggestedBy: '', status: q.get('status') ?? 'open', endsAt: now + 5 * 3600e3,
   // ?size=N cambia el tamaño del tablero (15 a 64) para revisar cómo se adapta el paisaje.
   countA: 7, countB: 6, sizeA: Number(q.get('size') ?? 15), sizeB: Number(q.get('size') ?? 15), percentA: 16, percentB: 33, winner: '',
 };
 const joined = q.get('view') !== 'poll';
-const state = {
+const buildState = (joined) => ({
   now, battle,
   me: joined ? {
     side: 'A', username: 'jkalasG', shipName: 'SS jkalasG', cell: { x: 4, y: 5 }, alive: true,
@@ -23,7 +28,7 @@ const state = {
     hp: Number(q.get('hp') ?? 11), maxHp: 15, shots: Number(q.get('shots') ?? 2), maxShots: 3, damageDealt: 9,
     shotShape: 'single', spyShape: 'single', bonusRatio: 1,
   } : null,
-  ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: Number(q.get('xp') ?? 40), streak: 1, played: 3, wins: 1 } : null,
+  ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: Number(q.get('xp') ?? 40), streak: 1, streakToday: Number(q.get('streak') ?? 2), played: 3, wins: 1 } : null,
   enemy: joined ? {
     shots: [
       { x: 2, y: 2, result: 'water', by: 'a', at: now }, { x: 3, y: 2, result: 'water', by: 'a', at: now },
@@ -40,7 +45,8 @@ const state = {
     allies: [{ x: 2, y: 8, alive: true, hp: 15 }, { x: 9, y: 4, alive: true, hp: 6 }, { x: 6, y: 6, alive: false, hp: 0 }, { x: 10, y: 10, alive: true, hp: 2 }],
   } : null,
   result: null,
-};
+});
+let state = buildState(joined);
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 const realFetch = window.fetch.bind(window);
 window.fetch = async (url, init) => {
@@ -48,11 +54,14 @@ window.fetch = async (url, init) => {
   if (!path.startsWith('/api/game')) return realFetch(url, init);
   const body = init?.body ? JSON.parse(init.body) : {};
   if (path.endsWith('/state')) return json({ type: 'state', state });
+  if (path.endsWith('/join')) { state = buildState(true); return json({ type: 'join', alreadyJoined: false, state }); }
   if (path.endsWith('/shoot')) {
     // ?water=1 fuerza que el disparo caiga al agua (para revisar ese caso).
     const hit = q.get('water') ? false : body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
     const damage = Number(body.damage ?? 1);
     window.__lastShot = { ...body, mode: document.querySelector('.thermo')?.dataset.mode };
+    state.me.shots = Math.max(0, state.me.shots - 1);
+    state.me.damageDealt += damage;
     // Un barco ya tocado (7,3) pierde vida; el resto se hunde de un golpe para simplificar el mock.
     const old = state.enemy.shots.find((s) => s.x === body.x && s.y === body.y && s.result === 'hit' && s.hp > 0);
     const hp = old ? Math.max(0, old.hp - damage) : 0;
@@ -67,8 +76,9 @@ window.fetch = async (url, init) => {
     const from = state.me.cell; state.me.cell = { x: body.x, y: body.y };
     return json({ type: 'move', from, to: state.me.cell, state });
   }
+  if (path.endsWith('/avatar')) return json({ type: 'avatar', url: q.get('avatar') === 'none' ? null : SNOO });
   if (path.endsWith('/leaderboard')) return json({ type: 'leaderboard', board: { day: battle.day,
-    gunners: { rows: [{ rank: 1, username: 'jkalasG', shipName: 'SS jkalasG', side: 'A', score: 3 }], total: 1, me: { rank: 1, score: 3 } },
+    gunners: { rows: [{ rank: 1, username: 'jkalasG', shipName: 'SS jkalasG', side: 'A', score: 3, ...(q.get('avatar') === 'none' ? {} : { avatar: SNOO }) }, { rank: 2, username: 'Marina', shipName: 'Blue Whale', side: 'B', score: 2 }], total: 2, me: { rank: 1, score: 3 } },
     spies: { rows: [], total: 0, me: null }, survivors: { rows: [], total: 0, me: null } } });
   return json({ status: 'error', code: 'x', message: 'x' }, 400);
 };

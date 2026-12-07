@@ -11,6 +11,7 @@ import { showLeaderboard } from './leaderboard.ts';
 import { showMapPicker } from './mapPicker.ts';
 import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
+import { showSession } from './session.ts';
 import { emptyBoard, type BoardData, type Duel } from './seaView.ts';
 import { createThermometer } from './thermometer.ts';
 import type { GameState, MeView, ShootResponse, ShotView } from '../shared/protocol.ts';
@@ -77,11 +78,15 @@ const SPY_TEXT = (): string =>
 const clockTime = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+/** Aviso con botón OK. Al cerrarlo lanza el evento "dismiss", para encadenar otra tarjeta detrás. */
 const modal = (...content: (HTMLElement | string)[]): HTMLElement => {
   const close = el('button', '', 'OK');
   const card = el('div', 'modal-card', ...content, close);
   const overlay = el('div', 'modal', card);
-  close.addEventListener('click', () => overlay.remove());
+  close.addEventListener('click', () => {
+    overlay.remove();
+    overlay.dispatchEvent(new Event('dismiss'));
+  });
   document.body.append(overlay);
   return overlay;
 };
@@ -540,16 +545,22 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     document.body.append(overlay);
   };
 
-  const showSunk = (username: string, shipName: string): void => {
+  const showSunk = (username: string, shipName: string): HTMLElement => {
     const brag = el('button', 'secondary', tr('Brag in comments', 'Presumir en comentarios'));
     brag.addEventListener('click', () => {
       if (context.postId) navigateTo(`https://www.reddit.com/comments/${context.postId.replace('t3_', '')}`);
     });
     if (practice) {
-      modal(el('h3', '', labeled('flame', tr('Direct hit!', '¡Impacto directo!'))), el('p', '', tr(`You sank the ghost ${shipName}!`, `¡Hundiste al fantasma ${shipName}!`)));
-      return;
+      return modal(el('h3', '', labeled('flame', tr('Direct hit!', '¡Impacto directo!'))), el('p', '', tr(`You sank the ghost ${shipName}!`, `¡Hundiste al fantasma ${shipName}!`)));
     }
-    modal(el('h3', '', labeled('flame', tr('Direct hit!', '¡Impacto directo!'))), el('p', '', tr(`You sank the ${shipName} of u/${username}!`, `¡Hundiste el ${shipName} de u/${username}!`)), brag);
+    return modal(el('h3', '', labeled('flame', tr('Direct hit!', '¡Impacto directo!'))), el('p', '', tr(`You sank the ${shipName} of u/${username}!`, `¡Hundiste el ${shipName} de u/${username}!`)), brag);
+  };
+
+  /** Fin de sesión: al quedarte sin disparos, el resumen y qué hacer ahora. Espera a que se cierre el aviso de hundimiento. */
+  const endSession = (next: GameState, after: HTMLElement | null): void => {
+    const open = (): void => showSession(next);
+    if (after) after.addEventListener('dismiss', open, { once: true });
+    else setTimeout(open, 900);
   };
 
   actionButton.addEventListener('click', async () => {
@@ -569,15 +580,22 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         selected = keep ? cell : null;
         apply(response.state);
         if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
-        if (!practice) {
+        // Sin disparos guardados la sesión termina: tarjeta con el resumen (la explicación de la recarga ya va en ella).
+        const spent = !practice && !response.battleOver && response.state.me?.alive === true && response.state.me.shots === 0;
+        if (!practice && !spent) {
           hint(
             'after-shot',
             tr('A new shot charges every 20 minutes, and you can keep up to 3.', 'Se carga un disparo nuevo cada 20 minutos y puedes guardar hasta 3.')
           );
         }
         const first = response.sunk[0];
-        if (first) showSunk(first.username, first.shipName);
-        else {
+        const sunkNotice = first ? showSunk(first.username, first.shipName) : null;
+        if (spent) {
+          // Ya se ha enseñado hoy: al volver a abrir el juego con 0 disparos no se repite.
+          seenOnce(`session-${response.state.battle.day}`);
+          endSession(response.state, sunkNotice);
+        }
+        if (!first) {
           const hits = response.cells.filter((c) => c.result === 'hit').length;
           // En 3D el resultado sale como letrero sobre la casilla; en 2D se avisa con un mensaje.
           if (sea.mode() === '2d') {
@@ -718,6 +736,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
             'Toca una casilla enemiga y pulsa DISPARAR. El termómetro marca tu daño.'
           )
     );
+  }
+  // Si vuelves con los disparos ya gastados, el resumen sale una vez al día (aquí no hay hundimiento que esperar).
+  if (!practice && initial.me?.alive && initial.battle.status === 'open' && initial.me.shots === 0 && seenOnce(`session-${initial.battle.day}`)) {
+    endSession(initial, null);
   }
   if (initial.me && !initial.me.alive && seenOnce(`spy-${initial.battle.day}`)) {
     hint('spy', tr('Scan an area to reveal enemy ships to your team.', 'Escanea una zona para mostrar los barcos enemigos a tu equipo.'));

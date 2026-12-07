@@ -4,6 +4,7 @@ import { createBattle } from './battle.ts';
 import { finalizeBattle } from './close.ts';
 import { HOUR_MS } from './context.ts';
 import { getPlayer, joinBattle } from './join.ts';
+import { keys } from './keys.ts';
 import { move } from './move.ts';
 import { spy } from './spy.ts';
 import { getGameState } from './state.ts';
@@ -67,6 +68,22 @@ test('un jugador ve su barco y su disponibilidad', async () => {
   assert.equal(state.me?.maxHp, 15);
   assert.equal(state.me?.damageDealt, 0);
   assert.equal(state.ship?.name, 'SS u_a1');
+});
+
+test('la racha de hoy ya cuenta jugar hoy: empieza en 1 y sigue si ayer también jugó', async () => {
+  const ctx = await start();
+  await join(ctx, 'a1', 'A');
+  await join(ctx, 'a2', 'A');
+  await join(ctx, 'a3', 'A');
+  // Primera vez: jugar hoy empieza una racha de 1.
+  assert.equal((await stateOf(ctx, 'a1')).ship?.streakToday, 1);
+  // Jugó ayer con 3 días seguidos: hoy serían 4.
+  await ctx.store.hSet(keys.ship('a2'), { lastDay: '2026-12-01', streak: '3' });
+  assert.equal((await stateOf(ctx, 'a2')).ship?.streak, 3);
+  assert.equal((await stateOf(ctx, 'a2')).ship?.streakToday, 4);
+  // Faltó un día: la racha se rompe y hoy vuelve a 1.
+  await ctx.store.hSet(keys.ship('a3'), { lastDay: '2026-11-29', streak: '5' });
+  assert.equal((await stateOf(ctx, 'a3')).ship?.streakToday, 1);
 });
 
 test('ANTITRAMPAS: el estado no revela barcos enemigos a flote', async () => {

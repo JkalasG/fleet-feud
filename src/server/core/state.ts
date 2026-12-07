@@ -24,6 +24,7 @@ import type {
   ShotView,
   SpottedView,
 } from '../../shared/protocol.ts';
+import { nextStreak } from '../../shared/progression.ts';
 import { hpLeft, MAX_HP, MAX_SHOTS } from '../../shared/rules.ts';
 import { parseCellKey } from '../../shared/sea.ts';
 import { otherSide, sunkFraction, type Side } from '../../shared/victory.ts';
@@ -232,6 +233,8 @@ export const getGameState = async (
           look: ship.look,
           xp: ship.xp,
           streak: ship.streak,
+          // Racha que llevarás al cerrar hoy: jugar hoy ya la mantiene (o la empieza).
+          streakToday: nextStreak(ship.lastDay || null, day, ship.streak),
           played: ship.played,
           wins: ship.wins,
         }

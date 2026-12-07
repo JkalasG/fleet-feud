@@ -80,6 +80,8 @@ export type ShipView = {
   look: ShipLook;
   xp: number;
   streak: number;
+  /** Racha de días que tendrás al cerrar la batalla de hoy (solo en el estado del juego). */
+  streakToday?: number;
   played: number;
   wins: number;
 };
