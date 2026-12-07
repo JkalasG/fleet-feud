@@ -19,7 +19,8 @@ const state = {
   now, battle,
   me: joined ? {
     side: 'A', username: 'jkalasG', shipName: 'SS jkalasG', cell: { x: 4, y: 5 }, alive: true,
-    actionReady: true, nextActionAt: now + 3600e3, canMove: true, spottedAt: null, sinks: 1, spySinks: 0,
+    actionReady: true, nextActionAt: now + 14 * 60e3 + 22e3, canMove: true, spottedAt: null, sinks: 1, spySinks: 0,
+    hp: Number(q.get('hp') ?? 11), maxHp: 15, shots: Number(q.get('shots') ?? 2), maxShots: 3, damageDealt: 9,
     shotShape: 'single', spyShape: 'single', bonusRatio: 1,
   } : null,
   ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: 40, streak: 1, played: 3, wins: 1 } : null,
@@ -27,15 +28,16 @@ const state = {
     shots: [
       { x: 2, y: 2, result: 'water', by: 'a', at: now }, { x: 3, y: 2, result: 'water', by: 'a', at: now },
       { x: 8, y: 6, result: 'water', by: 'a', at: now }, { x: 6, y: 9, result: 'water', by: 'a', at: now },
-      { x: 7, y: 3, result: 'hit', by: 'jkalasG', at: now, ship: { username: 'Kraken', name: 'Sea Wolf' } },
-      { x: 5, y: 7, result: 'hit', by: 'b', at: now, ship: { username: 'Mariner', name: 'Lucky Gull' } },
+      { x: 7, y: 3, result: 'hit', by: 'jkalasG', at: now, hp: 9, ship: { username: 'Kraken', name: 'Sea Wolf' } },
+      { x: 5, y: 7, result: 'hit', by: 'b', at: now, hp: 0, ship: { username: 'Mariner', name: 'Lucky Gull' } },
+      { x: 3, y: 5, result: 'hit', by: 'b', at: now, hp: 3, ship: { username: 'Nomad', name: 'Dusk Runner' } },
     ],
     spotted: [{ x: 9, y: 9, at: now, ship: { username: 'Corsair', name: 'Iron Tide' } }],
     scanned: [{ x: 10, y: 1, at: now }, { x: 10, y: 2, at: now }],
   } : null,
   mine: joined ? {
-    shots: [{ x: 1, y: 1, result: 'water', by: 'x', at: now }, { x: 6, y: 6, result: 'hit', by: 'x', at: now }],
-    allies: [{ x: 2, y: 8, alive: true }, { x: 9, y: 4, alive: true }, { x: 6, y: 6, alive: false }, { x: 10, y: 10, alive: true }],
+    shots: [{ x: 1, y: 1, result: 'water', by: 'x', at: now }, { x: 6, y: 6, result: 'hit', by: 'x', at: now, hp: 0 }, { x: 4, y: 5, result: 'hit', by: 'x', at: now, hp: 11 }],
+    allies: [{ x: 2, y: 8, alive: true, hp: 15 }, { x: 9, y: 4, alive: true, hp: 6 }, { x: 6, y: 6, alive: false, hp: 0 }, { x: 10, y: 10, alive: true, hp: 2 }],
   } : null,
   result: null,
 };
@@ -49,8 +51,16 @@ window.fetch = async (url, init) => {
   if (path.endsWith('/shoot')) {
     // ?water=1 fuerza que el disparo caiga al agua (para revisar ese caso).
     const hit = q.get('water') ? false : body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
-    state.enemy.shots.push({ x: body.x, y: body.y, result: hit ? 'hit' : 'water', by: 'jkalasG', at: Date.now() });
-    return json({ type: 'shoot', cells: [{ x: body.x, y: body.y, result: hit ? 'hit' : 'water' }], skipped: 0,
+    const damage = Number(body.damage ?? 1);
+    window.__lastShot = { ...body, mode: document.querySelector('.thermo')?.dataset.mode };
+    // Un barco ya tocado (7,3) pierde vida; el resto se hunde de un golpe para simplificar el mock.
+    const old = state.enemy.shots.find((s) => s.x === body.x && s.y === body.y && s.result === 'hit' && s.hp > 0);
+    const hp = old ? Math.max(0, old.hp - damage) : 0;
+    if (old) old.hp = hp;
+    else state.enemy.shots.push({ x: body.x, y: body.y, result: hit ? 'hit' : 'water', by: 'jkalasG', at: Date.now(), ...(hit ? { hp: 0 } : {}) });
+    if (old) return json({ type: 'shoot', cells: [{ x: body.x, y: body.y, result: 'hit', damage, hp }], skipped: 0,
+      sunk: hp === 0 ? [{ username: 'Kraken', shipName: 'Sea Wolf', x: body.x, y: body.y }] : [], nextActionAt: Date.now() + 1000, battleOver: null, state });
+    return json({ type: 'shoot', cells: [{ x: body.x, y: body.y, result: hit ? 'hit' : 'water', ...(hit ? { damage, hp: 0 } : {}) }], skipped: 0,
       sunk: hit ? [{ username: 'Barnacle', shipName: 'Storm Chaser', x: body.x, y: body.y }] : [], nextActionAt: Date.now() + 1000, battleOver: null, state });
   }
   if (path.endsWith('/move')) {

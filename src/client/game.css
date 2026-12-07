@@ -1199,3 +1199,165 @@ body {
   border-radius: 11px;
   background: rgba(6, 28, 38, 0.66);
 }
+
+/* Termómetro de puntería: de arriba abajo 1, 2, 3, 4, 5, 4, 3, 2, 1. El indicador sube y baja mientras apuntas y se
+   queda parado en el número donde estaba al pulsar Disparar. */
+.thermo {
+  position: relative;
+  flex: none;
+  width: 40px;
+  align-self: stretch;
+  min-height: 108px;
+  transition: opacity 0.2s, filter 0.2s;
+}
+
+.thermo-scale {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid var(--edge-strong);
+  box-shadow: var(--lift);
+}
+
+.thermo-seg {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--display);
+  font-size: 12px;
+  line-height: 1;
+  color: rgba(10, 22, 30, 0.72);
+  opacity: 0.55;
+  transition: opacity 0.08s, transform 0.08s;
+}
+
+.thermo-seg[data-damage='1'] {
+  background: #ff5a4d;
+}
+
+.thermo-seg[data-damage='2'] {
+  background: #ff9f43;
+}
+
+.thermo-seg[data-damage='3'] {
+  background: #ffd23f;
+}
+
+.thermo-seg[data-damage='4'] {
+  background: #a6e22e;
+}
+
+.thermo-seg[data-damage='5'] {
+  background: #3ddc97;
+}
+
+.thermo[data-mode='running'] .thermo-seg {
+  opacity: 0.8;
+}
+
+.thermo-seg.on {
+  opacity: 1 !important;
+  transform: scale(1.14);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.95);
+  font-size: 14px;
+}
+
+/* El indicador: una barra luminosa que sobresale un poco por los lados. */
+.thermo-mark {
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: calc(var(--pos, 0) * 100%);
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 3px;
+  background: #ffffff;
+  box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.thermo[data-mode='running'] .thermo-mark,
+.thermo[data-mode='locked'] .thermo-mark {
+  opacity: 1;
+}
+
+.thermo[data-mode='locked'] .thermo-mark {
+  background: #ffe27a;
+  box-shadow: 0 0 14px 4px rgba(255, 210, 63, 0.9);
+}
+
+.thermo[data-mode='idle'] {
+  opacity: 0.55;
+  filter: saturate(0.45);
+}
+
+/* Con el barco a flote el panel del disparo lleva el termómetro a la izquierda y el resto a su lado. */
+.fire-panel.armed {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.fire-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Disparos guardados: una bolita por disparo y, al lado, lo que falta para el siguiente. */
+.status.shot-stock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.shot-pips {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.pip {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--edge-strong);
+}
+
+.pip.on {
+  background: #ffd23f;
+  border-color: #fff3c4;
+  box-shadow: 0 0 8px rgba(255, 210, 63, 0.75);
+}
+
+/* Vida de tu barco en su tarjeta. */
+.hp-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.hp-bar {
+  flex: 1;
+  height: 9px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.4);
+  overflow: hidden;
+}
+
+.hp-fill {
+  display: block;
+  height: 100%;
+  width: calc(var(--hp, 1) * 100%);
+  background: var(--hp-color, #3ddc97);
+  border-radius: 6px;
+  transition: width 0.3s;
+}

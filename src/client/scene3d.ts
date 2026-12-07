@@ -36,6 +36,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { MAX_HP } from '../shared/rules.ts';
 import { cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { tr } from './i18n.ts';
@@ -192,6 +193,15 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
   // Se ven por dentro y por fuera (velas, banderín): sin recorte de caras traseras.
   const shipMaterial = track(new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide }));
   const tileGeometry = track(new BoxGeometry(0.96, 0.04, 0.96));
+  // Barras de vida: un rectángulo oscuro de fondo y otro de color encima, siempre de cara a la cámara y por delante.
+  const barGeometry = track(new PlaneGeometry(1, 1));
+  const barBackMaterial = track(
+    new MeshBasicMaterial({ color: 0x06171f, transparent: true, opacity: 0.88, depthTest: false, depthWrite: false, fog: false })
+  );
+  // Transparente aunque se vea sólido: así va en el mismo pase que el fondo y manda el renderOrder (el opaco se pintaría antes).
+  const barFillMaterial = track(
+    new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthTest: false, depthWrite: false, fog: false })
+  );
   const ship = buildShipGeometries();
   const hullGeometry = track(ship.hull);
   const fittingsGeometry = track(ship.fittings);
@@ -348,6 +358,8 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     hulls: InstancedMesh;
     fittings: InstancedMesh;
     sails: InstancedMesh;
+    barBack: InstancedMesh;
+    barFill: InstancedMesh;
   };
 
   /**
@@ -456,7 +468,11 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
         hulls: makeLayer(hullGeometry, shipMaterial, cap),
         fittings: makeLayer(fittingsGeometry, shipMaterial, cap),
         sails: makeLayer(sailGeometry, shipMaterial, cap),
+        barBack: makeLayer(barGeometry, barBackMaterial, cap),
+        barFill: makeLayer(barGeometry, barFillMaterial, cap),
       };
+      layers.barBack.renderOrder = 20;
+      layers.barFill.renderOrder = 21;
       layers.fog.position.y = 0.1;
       layers.scan.position.y = 0.11;
       layers.dim.position.y = 0.2;
@@ -549,11 +565,39 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       current.smoke.instanceMatrix.needsUpdate = true;
     };
 
+    const BAR_WIDTH = 0.92;
+    const BAR_HEIGHT = 0.2;
+    /** Barras de vida sobre los barcos que han recibido daño. */
+    const writeBars = (bars: { cell: Cell; hp: number }[]): void => {
+      if (!layers) return;
+      bars.forEach((bar, index) => {
+        const fraction = Math.max(0, Math.min(1, bar.hp / MAX_HP));
+        const x = bar.cell.x + 0.5;
+        const z = bar.cell.y + 0.5;
+        // El plano mira a la cámara (que siempre tiene la misma inclinación) y la barra llena crece desde la izquierda.
+        dummy.rotation.set(-TILT, 0, 0);
+        dummy.position.set(x, 1.9, z);
+        dummy.scale.set(BAR_WIDTH + 0.08, BAR_HEIGHT + 0.06, 1);
+        dummy.updateMatrix();
+        layers?.barBack.setMatrixAt(index, dummy.matrix);
+        dummy.position.set(x - (BAR_WIDTH * (1 - fraction)) / 2, 1.9, z);
+        dummy.scale.set(Math.max(0.001, BAR_WIDTH * fraction), BAR_HEIGHT, 1);
+        dummy.updateMatrix();
+        layers?.barFill.setMatrixAt(index, dummy.matrix);
+        layers?.barFill.setColorAt(index, tint.set(fraction > 0.6 ? '#3ddc97' : fraction > 0.3 ? '#ffd23f' : '#ff4d4d'));
+      });
+      for (const mesh of [layers.barBack, layers.barFill]) {
+        mesh.count = bars.length;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      }
+    };
+
     const draw = (next: BoardData): void => {
       data = next;
       if (!layers) return;
 
-      const known = new Set([...next.hits, ...next.waters, ...next.scanned].map(cellKey));
+      const known = new Set([...next.hits, ...next.damaged, ...next.waters, ...next.scanned].map(cellKey));
       const unknown: Cell[] = [];
       if (next.fog) {
         for (let x = 0; x < next.size; x += 1) {
@@ -586,7 +630,13 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
         });
       }
       // Los enemigos avistados miran hacia el lado contrario.
+      const damagedKeys = new Set(next.damaged.map(cellKey));
       for (const cell of next.spotted) {
+        if (damagedKeys.has(cellKey(cell))) continue;
+        ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, heading: headingFor(cell) + Math.PI });
+      }
+      // Un barco enemigo tocado que sigue a flote se ve igual que uno avistado, con su barra de vida.
+      for (const cell of next.damaged) {
         ships.push({ cell, color: '#b794f6', scale: 1.4, sunk: false, mine: false, heading: headingFor(cell) + Math.PI });
       }
       for (const cell of next.hits) {
@@ -614,6 +664,15 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
       }
       layers.foam.count = ships.length;
       writeShips(performance.now());
+
+      const bars: { cell: Cell; hp: number }[] = next.damaged.map((ship) => ({ cell: ship, hp: ship.hp }));
+      for (const ally of next.allies) {
+        if (ally.alive && ally.hp < MAX_HP) bars.push({ cell: ally, hp: ally.hp });
+      }
+      if (next.mine && next.mineHp > 0 && next.mineHp < MAX_HP) {
+        bars.push({ cell: moving ? moving.from : next.mine, hp: next.mineHp });
+      }
+      writeBars(bars);
 
       selection.visible = next.selected !== null;
       if (next.selected) {
@@ -1233,9 +1292,14 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     const single = cells.length === 1 && focus ? cellLabel(focus) : null;
     const verdict = (): string => {
       if (hits > 0) {
-        return single
-          ? `${tr('Hit!', '¡Impacto!')} · ${single}`
-          : `${hits} ${tr(hits === 1 ? 'hit' : 'hits', hits === 1 ? 'impacto' : 'impactos')}`;
+        const first = cells.find((cell) => cell.result === 'hit');
+        if (single) {
+          if (first?.hp === 0) return `${tr('Sunk!', '¡Hundido!')} · ${single}`;
+          return `${first?.damage !== undefined ? `−${first.damage} HP` : tr('Hit!', '¡Impacto!')} · ${single}`;
+        }
+        const total = `${hits} ${tr(hits === 1 ? 'hit' : 'hits', hits === 1 ? 'impacto' : 'impactos')}`;
+        const sunkCount = cells.filter((cell) => cell.result === 'hit' && cell.hp === 0).length;
+        return sunkCount > 0 ? `${total} · ${sunkCount} ${tr('sunk', sunkCount === 1 ? 'hundido' : 'hundidos')}` : total;
       }
       return single ? `${tr('Miss', 'Agua')} · ${single}` : tr('Miss', 'Agua');
     };

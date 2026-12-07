@@ -1,4 +1,5 @@
 // Tablero 2D del mar. Pantalla jugable ligera y plan B cuando la escena 3D no rinde o no hay WebGL.
+import { MAX_HP } from '../shared/rules.ts';
 import { cellKey, type Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { SHIP_COLORS, SIDE_COLORS, type BoardData, type SeaEffect, type SeaView } from './seaView.ts';
@@ -141,6 +142,20 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
     circle(x, y, px * 0.14 * size, '#fff6e0');
   };
 
+  /** Barra de vida sobre un barco: verde, amarilla o roja según lo que le queda. */
+  const hpBar = (cell: Cell, hp: number): void => {
+    if (!context) return;
+    const width = px * 0.8;
+    const height = Math.max(3, px * 0.13);
+    const x = cell.x * px + (px - width) / 2;
+    const y = cell.y * px + 1;
+    const fraction = Math.max(0, Math.min(1, hp / MAX_HP));
+    context.fillStyle = 'rgba(6, 23, 31, 0.9)';
+    context.fillRect(x - 1, y - 1, width + 2, height + 2);
+    context.fillStyle = fraction > 0.6 ? '#3ddc97' : fraction > 0.3 ? '#ffd23f' : '#ff4d4d';
+    context.fillRect(x, y, width * fraction, height);
+  };
+
   const drawFlame = (cell: Cell): void => {
     boat(cell, '#000000', 0.8, true);
     blast(cell, 0.75);
@@ -169,7 +184,7 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
 
     if (data.fog) {
       const scanned = new Set(data.scanned.map(cellKey));
-      const known = new Set([...data.hits, ...data.waters, ...data.scanned].map(cellKey));
+      const known = new Set([...data.hits, ...data.damaged, ...data.waters, ...data.scanned].map(cellKey));
       for (let x = 0; x < data.size; x += 1) {
         for (let y = 0; y < data.size; y += 1) {
           const cell = { x, y };
@@ -202,7 +217,7 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
 
     for (const cell of data.waters) ripple(cell);
     for (const cell of data.hits) drawFlame(cell);
-    for (const cell of data.spotted) {
+    const spotMark = (cell: Cell): void => {
       const { x, y } = center(cell);
       context.strokeStyle = COLORS.spy;
       context.lineWidth = 2;
@@ -210,8 +225,15 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
       context.arc(x, y, px * 0.45, 0, Math.PI * 2);
       context.stroke();
       boat(cell, COLORS.spy, 0.8);
+    };
+    for (const cell of data.spotted) spotMark(cell);
+    // Los barcos enemigos tocados se ven como los avistados, con su barra de vida.
+    for (const ship of data.damaged) spotMark(ship);
+    const bars: { cell: Cell; hp: number }[] = data.damaged.map((ship) => ({ cell: ship, hp: ship.hp }));
+    for (const ally of data.allies) {
+      boat(ally, SIDE_COLORS[data.side], 0.85, !ally.alive);
+      if (ally.alive && ally.hp < MAX_HP) bars.push({ cell: ally, hp: ally.hp });
     }
-    for (const ally of data.allies) boat(ally, SIDE_COLORS[data.side], 0.85, !ally.alive);
     for (const cell of data.dim) fillCell(cell, COLORS.dim);
     for (const cell of data.preview) fillCell(cell, COLORS.preview);
     if (data.mine) {
@@ -224,6 +246,7 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
       context.arc(x, y, px * 0.5, 0, Math.PI * 2);
       context.stroke();
       boat(data.mine, SHIP_COLORS[data.mineColor] ?? '#ffffff', 1.2);
+      if (data.mineHp > 0 && data.mineHp < MAX_HP) bars.push({ cell: data.mine, hp: data.mineHp });
     }
     if (data.selected) {
       context.strokeStyle = COLORS.selected;
@@ -232,6 +255,7 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
       context.fillStyle = 'rgba(255, 210, 63, 0.15)';
       context.fillRect(data.selected.x * px + 2, data.selected.y * px + 2, px - 4, px - 4);
     }
+    for (const bar of bars) hpBar(bar.cell, bar.hp);
     overlay?.(0);
   };
 

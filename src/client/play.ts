@@ -12,7 +12,8 @@ import { showMapPicker } from './mapPicker.ts';
 import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
 import { emptyBoard, type BoardData, type Duel } from './seaView.ts';
-import type { GameState } from '../shared/protocol.ts';
+import { createThermometer } from './thermometer.ts';
+import type { GameState, MeView, ShootResponse, ShotView } from '../shared/protocol.ts';
 import { areaCells, cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { rankForXp } from '../shared/progression.ts';
 import type { Side } from '../shared/victory.ts';
@@ -36,6 +37,23 @@ export type Play = {
   element: HTMLElement;
   update: (state: GameState) => void;
   dispose: () => void;
+};
+
+/** Impacto que hundió el barco (restos en llamas). Si el servidor no indica la vida, se toma por hundido. */
+const isWreck = (shot: ShotView): boolean => shot.result === 'hit' && (shot.hp ?? 0) === 0;
+/** Impacto que solo dañó al barco: sigue a flote y se puede volver a disparar. */
+const isDamaged = (shot: ShotView): boolean => shot.result === 'hit' && (shot.hp ?? 0) > 0;
+
+/** Color de la barra de vida según lo que queda. */
+const hpColor = (fraction: number): string => (fraction > 0.6 ? '#3ddc97' : fraction > 0.3 ? '#ffd23f' : '#ff4d4d');
+
+/** Texto del impacto para el modo 2D: el daño, o cuántos barcos se tocaron. */
+const hitText = (cells: ShootResponse['cells']): string => {
+  const hits = cells.filter((c) => c.result === 'hit');
+  const damage = hits[0]?.damage ?? 0;
+  return hits.length > 1
+    ? tr(`${hits.length} hits · -${damage} HP each`, `${hits.length} impactos · -${damage} HP cada uno`)
+    : tr(`Hit! -${damage} HP`, `¡Impacto! -${damage} HP`);
 };
 
 const seenOnce = (key: string): boolean => {
@@ -78,13 +96,15 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   let moveTarget: Cell | null = null;
   let busy = false;
   let refreshing = false;
-  let known = new Set(initial.enemy?.shots.filter((s) => s.result === 'hit').map(cellKey) ?? []);
+  let known = new Set(initial.enemy?.shots.filter(isWreck).map(cellKey) ?? []);
   let lastTeamToast = 0;
   let pendingTeam = 0;
   let teamTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Un solo mapa con los dos mares: el enemigo (donde se apunta) y el propio (donde se mueve el barco).
   const sea = createSea((board, cell) => (board === 'enemy' ? selectEnemy(cell) : selectMine(cell)));
+  // El indicador corre mientras apuntas y se para en el número que marque al pulsar Disparar.
+  const thermo = createThermometer();
 
   const header = el('div', 'topbar');
   const hud = el('div', 'toolbar hud');
@@ -114,7 +134,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     return {
       ...emptyBoard(sizes().enemy, me.side),
       title: tr('ENEMY', 'ENEMIGO'),
-      hits: enemy?.shots.filter((s) => s.result === 'hit') ?? [],
+      hits: enemy?.shots.filter(isWreck) ?? [],
+      damaged: (enemy?.shots ?? []).filter(isDamaged).map((s) => ({ x: s.x, y: s.y, hp: s.hp ?? 0 })),
       waters: enemy?.shots.filter((s) => s.result === 'water') ?? [],
       spotted: enemy?.spotted ?? [],
       scanned: enemy?.scanned ?? [],
@@ -136,10 +157,11 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     return {
       ...emptyBoard(sizes().mine, side),
       title: tr('ALLY', 'ALIADO'),
-      hits: incoming.filter((s) => s.result === 'hit'),
+      hits: incoming.filter(isWreck),
       waters: incoming.filter((s) => s.result === 'water'),
       allies,
       mine: me.cell,
+      mineHp: me.alive ? me.hp : 0,
       mineColor: ship?.look.color ?? 'blue',
       mineSpotted: me.spottedAt !== null,
       fog: false,
@@ -250,9 +272,35 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   const actionButton = el('button', 'fire');
   const status = el('p', 'status');
 
+  /** Disparos guardados: una bolita por disparo y lo que falta para el siguiente. */
+  const stockLine = (me: MeView): (HTMLElement | string)[] => {
+    const pips = el(
+      'span',
+      'shot-pips',
+      ...Array.from({ length: me.maxShots }, (_, index) => el('i', index < me.shots ? 'pip on' : 'pip'))
+    );
+    const next =
+      me.shots < me.maxShots && !practice
+        ? tr(`+1 in ${formatClock(me.nextActionAt - now())}`, `+1 en ${formatClock(me.nextActionAt - now())}`)
+        : '';
+    // Cada texto en su propio span: en un contenedor flex dos textos seguidos se pegarían en un único elemento.
+    return [pips, el('span', 'shot-count', tr(`${me.shots}/${me.maxShots} shots`, `${me.shots}/${me.maxShots} disparos`)), ...(next ? [el('span', 'shot-next', next)] : [])];
+  };
+
+  /** Vida de tu barco: corazón, puntos y barra. */
+  const hpLine = (me: MeView): HTMLElement => {
+    const fraction = Math.max(0, Math.min(1, me.hp / me.maxHp));
+    const fill = el('i', 'hp-fill');
+    fill.style.setProperty('--hp', String(fraction));
+    fill.style.setProperty('--hp-color', hpColor(fraction));
+    return el('div', 'hp-line', labeled('heart', `${me.hp}/${me.maxHp}`), el('span', 'hp-bar', fill));
+  };
+
   const renderEnemyPanel = (): void => {
     const { me, battle } = state;
     if (battle.status === 'closed' || !me) {
+      if (!busy) thermo.setRunning(false);
+      firePanel.classList.remove('armed');
       const results = el('button', 'fire', labeled('trophy', tr('See results', 'Ver resultados')));
       results.addEventListener('click', openResults);
       firePanel.replaceChildren(results);
@@ -260,6 +308,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     }
     const rivals = me.side === 'A' ? battle.countB : battle.countA;
     if (rivals === 0) {
+      if (!busy) thermo.setRunning(false);
+      firePanel.classList.remove('armed');
       const share = el('button', 'secondary', labeled('link', tr('Share this post', 'Compartir este post')));
       share.addEventListener('click', async () => {
         const url = context.postId
@@ -289,12 +339,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     if (busy) {
       actionButton.disabled = true;
       actionButton.textContent = '…';
-      status.textContent = '';
     } else if (!me.actionReady) {
       actionButton.disabled = true;
       const clock = formatClock(me.nextActionAt - now());
       actionButton.replaceChildren(labeled('timer', tr(`Next ${spying ? 'scan' : 'shot'} in ${clock}`, `Próximo ${spying ? 'escaneo' : 'disparo'} en ${clock}`)));
-      status.textContent = '';
     } else if (!selected) {
       actionButton.disabled = true;
       actionButton.replaceChildren(
@@ -302,7 +350,6 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
           ? labeled('scan-eye', tr('Tap a square to scan', 'Toca una casilla para escanear'))
           : labeled('crosshair', tr('Tap a square to aim', 'Toca una casilla para apuntar'))
       );
-      status.textContent = '';
     } else {
       actionButton.disabled = false;
       const extra = cells > 1 ? tr(` · ${cells} cells`, ` · ${cells} casillas`) : '';
@@ -311,9 +358,24 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
           ? labeled('scan-eye', tr(`SCAN AROUND ${target}`, `ESCANEAR ${target}`))
           : labeled('crosshair', tr(`FIRE AT ${target}${extra}`, `DISPARAR A ${target}${extra}`))
       );
-      status.textContent = '';
     }
-    firePanel.replaceChildren(status, actionButton);
+
+    if (spying) {
+      // Los espías no apuntan con termómetro: escanean una zona.
+      if (!busy) thermo.setRunning(false);
+      firePanel.classList.remove('armed');
+      status.className = 'status';
+      status.replaceChildren();
+      firePanel.replaceChildren(status, actionButton);
+      return;
+    }
+    // Con el barco a flote: el termómetro a la izquierda y, a su lado, los disparos guardados y el botón. El indicador
+    // corre mientras hay una casilla apuntada y disparos; al pulsar Disparar se queda parado hasta que acabe la jugada.
+    if (!busy) thermo.setRunning(me.actionReady && selected !== null);
+    status.className = 'status shot-stock';
+    status.replaceChildren(...stockLine(me));
+    firePanel.classList.add('armed');
+    firePanel.replaceChildren(thermo.element, el('div', 'fire-body', status, actionButton));
   };
 
   const renderMinePanel = (): void => {
@@ -354,13 +416,14 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       }
     });
     const moves = practice
-      ? tr(`Unlimited moves · Sunk: ${me.sinks + me.spySinks}`, `Movimientos ilimitados · Hundidos: ${me.sinks + me.spySinks}`)
-      : tr(`Moves left today: ${me.canMove ? 1 : 0} · Sunk: ${me.sinks + me.spySinks}`, `Movimientos hoy: ${me.canMove ? 1 : 0} · Hundidos: ${me.sinks + me.spySinks}`);
+      ? tr(`Unlimited moves · Sunk: ${me.sinks + me.spySinks} · Damage: ${me.damageDealt}`, `Movimientos ilimitados · Hundidos: ${me.sinks + me.spySinks} · Daño: ${me.damageDealt}`)
+      : tr(`Moves left today: ${me.canMove ? 1 : 0} · Sunk: ${me.sinks + me.spySinks} · Damage: ${me.damageDealt}`, `Movimientos hoy: ${me.canMove ? 1 : 0} · Hundidos: ${me.sinks + me.spySinks} · Daño: ${me.damageDealt}`);
     shipPanel.replaceChildren(
       el(
         'div',
         'ship-card',
         el('strong', '', labeled('anchor', `${ship?.name ?? me.shipName} · ${tr('Rank', 'Rango')} ${rank.level}`)),
+        ...(me.alive ? [hpLine(me)] : []),
         el('span', danger ? 'danger' : '', condition),
         el('span', 'moves', moves),
         el('div', 'row', moveButton, edit)
@@ -462,17 +525,25 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const me = state.me;
     if (!selected || !me || busy) return;
     const cell = selected;
+    // El termómetro se para donde esté en este instante y ese número es el daño del disparo.
+    const damage = me.alive ? thermo.stop() : 0;
     busy = true;
     renderPanel();
     try {
       if (me.alive) {
-        // Provisional: el termómetro de puntería llega en el siguiente cambio.
-        const response = await act.shoot({ ...cell, damage: 3 });
+        const response = await act.shoot({ ...cell, damage });
         await sea.play({ kind: 'shot', cells: response.cells });
-        selected = null;
+        // Si el barco sigue a flote, la casilla queda apuntada para poder repetir.
+        const keep = response.cells.some((c) => c.x === cell.x && c.y === cell.y && c.result === 'hit' && (c.hp ?? 0) > 0);
+        selected = keep ? cell : null;
         apply(response.state);
         if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
-        if (!practice) hint('after-shot', tr('Check back in an hour for your next shot', 'Vuelve en una hora para tu próximo disparo'));
+        if (!practice) {
+          hint(
+            'after-shot',
+            tr('A new shot charges every 20 minutes, and you can keep up to 3.', 'Se carga un disparo nuevo cada 20 minutos y puedes guardar hasta 3.')
+          );
+        }
         const first = response.sunk[0];
         if (first) showSunk(first.username, first.shipName);
         else {
@@ -480,9 +551,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
           // En 3D el resultado sale como letrero sobre la casilla; en 2D se avisa con un mensaje.
           if (sea.mode() === '2d') {
             toast(
-              hits > 0
-                ? tr(`${hits} hit${hits > 1 ? 's' : ''}`, `${hits} impacto${hits > 1 ? 's' : ''}`)
-                : tr(`Miss at ${cellLabel(cell)}`, `Agua en ${cellLabel(cell)}`),
+              hits > 0 ? hitText(response.cells) : tr(`Miss at ${cellLabel(cell)}`, `Agua en ${cellLabel(cell)}`),
               hits > 0 ? 'flame' : 'droplet'
             );
           }
@@ -555,7 +624,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   };
 
   const watchTeam = (next: GameState): void => {
-    const hits = next.enemy?.shots.filter((s) => s.result === 'hit') ?? [];
+    const hits = next.enemy?.shots.filter(isWreck) ?? [];
     const fresh = hits.filter((s) => !known.has(cellKey(s)) && s.by !== next.me?.username);
     known = new Set(hits.map(cellKey));
     if (fresh.length === 0) return;
@@ -581,7 +650,9 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   const tick = setInterval(() => {
     if (document.visibilityState === 'hidden' || busy) return;
     const { me, battle } = state;
-    if (me && !me.actionReady && battle.status === 'open') {
+    // Hay algo que esperar si no hay acción lista o si todavía faltan disparos por cargar.
+    const waiting = me ? !me.actionReady || (me.alive && me.shots < me.maxShots) : false;
+    if (me && waiting && battle.status === 'open') {
       renderEnemyPanel();
       if (now() >= me.nextActionAt && !refreshing) {
         refreshing = true;
@@ -611,7 +682,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       practice ? 'practice-aim' : 'aim',
       practice
         ? tr('Practice: every time you act, the ghosts answer. Sink all 5 enemy ghosts!', 'Práctica: cada vez que actúas, los fantasmas responden. ¡Hunde a los 5 fantasmas enemigos!')
-        : tr('Tap a square to aim. You get 1 shot every hour.', 'Toca una casilla para apuntar. Tienes 1 disparo cada hora.')
+        : tr(
+            'Tap a square, then press Fire: the thermometer stops and its number is your damage. You keep 3 shots and one charges every 20 min.',
+            'Toca una casilla y pulsa Disparar: el termómetro se para y su número es tu daño. Guardas 3 disparos y se carga uno cada 20 min.'
+          )
     );
   }
   if (initial.me && !initial.me.alive && seenOnce(`spy-${initial.battle.day}`)) {
@@ -643,6 +717,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     },
     dispose: () => {
       clearInterval(tick);
+      thermo.dispose();
       document.removeEventListener('keydown', onKey);
       if (teamTimer) clearTimeout(teamTimer);
       sea.dispose();

@@ -1,9 +1,10 @@
 // Contrato común del mar: el tablero 2D y la escena 3D lo cumplen, así que se pueden intercambiar.
 import type { Cell } from '../shared/sea.ts';
+import { MAX_HP } from '../shared/rules.ts';
 import type { Side } from '../shared/victory.ts';
 import { icon } from './icons.ts';
 
-export type Ally = Cell & { alive: boolean };
+export type Ally = Cell & { alive: boolean; hp: number };
 
 /** Diseño del mapa de fondo del mar 3D. Lo elige el jugador (el 2D lo ignora). */
 export type SceneTheme = 'lava' | 'archipelago' | 'canyon' | 'atoll' | 'graveyard';
@@ -18,7 +19,10 @@ export type BoardData = {
   title: string;
   /** Bando del jugador, para colorear a los aliados. */
   side: Side;
+  /** Restos de barcos hundidos (en llamas). */
   hits: Cell[];
+  /** Barcos tocados que siguen a flote (los del enemigo que has alcanzado), con la vida que les queda. */
+  damaged: (Cell & { hp: number })[];
   waters: Cell[];
   /** Barcos enemigos descubiertos por espionaje. */
   spotted: Cell[];
@@ -28,6 +32,8 @@ export type BoardData = {
   allies: Ally[];
   /** Tu propio barco (solo se dibuja en "Mi mar"). */
   mine: Cell | null;
+  /** Vida de tu propio barco (solo en "Mi mar"). */
+  mineHp: number;
   /**
    * Solo en el mar enemigo y si se puede disparar (`null` para espías). El 3D hace salir los disparos de tu barco, en el
    * tablero aliado; el 2D los hace salir de esta columna (de 0 al tamaño del mar), por debajo del tablero.
@@ -47,7 +53,7 @@ export type BoardData = {
 };
 
 export type SeaEffect =
-  | { kind: 'shot'; cells: (Cell & { result: 'water' | 'hit' })[] }
+  | { kind: 'shot'; cells: (Cell & { result: 'water' | 'hit'; damage?: number; hp?: number })[] }
   | { kind: 'scan'; cells: Cell[] }
   | { kind: 'move'; from: Cell; to: Cell };
 
@@ -88,11 +94,13 @@ export const emptyBoard = (size: number, side: Side): BoardData => ({
   title: '',
   side,
   hits: [],
+  damaged: [],
   waters: [],
   spotted: [],
   scanned: [],
   allies: [],
   mine: null,
+  mineHp: MAX_HP,
   gunner: null,
   mineColor: 'blue',
   mineSpotted: false,
