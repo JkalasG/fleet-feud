@@ -9,7 +9,7 @@ import { shoot } from './shoot.ts';
 import { spy } from './spy.ts';
 import { makeCtx, type TestCtx } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
-import { cellKey, type Cell } from '../../shared/sea.ts';
+import { cellKey, MIN_SEA_SIZE, type Cell } from '../../shared/sea.ts';
 
 const DAY = '2026-12-02';
 
@@ -37,10 +37,10 @@ const code = async (promise: Promise<unknown>): Promise<string> => {
   return 'no_error';
 };
 
-/** Una casilla de un mar de 10×10 distinta de la actual y sin nadie. */
+/** Una casilla de un mar de 15×15 distinta de la actual y sin nadie. */
 const freeCell = async (ctx: TestCtx, sea: 'A' | 'B'): Promise<Cell> => {
-  for (let y = 0; y < 10; y++) {
-    for (let x = 0; x < 10; x++) {
+  for (let y = 0; y < MIN_SEA_SIZE; y++) {
+    for (let x = 0; x < MIN_SEA_SIZE; x++) {
       const taken = await ctx.store.hGet(keys.occupancy(DAY, sea), cellKey({ x, y }));
       if (!taken) return { x, y };
     }
@@ -89,7 +89,7 @@ test('no se puede mover a una casilla ocupada, la propia o fuera del mar', async
     'cell_taken'
   );
   assert.equal(
-    await code(move(ctx, { day: DAY, userId: 'a1', cell: { x: 10, y: 0 } })),
+    await code(move(ctx, { day: DAY, userId: 'a1', cell: { x: MIN_SEA_SIZE, y: 0 } })),
     'out_of_bounds'
   );
   // Ninguno de los intentos fallidos gastó el movimiento del día.

@@ -1,8 +1,9 @@
 // Modo práctica: tú y 4 fantasmas aliados contra 5 fantasmas enemigos, por turnos y sin esperas.
 // Motor puro (sin red ni DOM) para poder probarlo con Node. Nada de esto toca al servidor.
-import { areaCells, cellKey, inBounds, type Cell } from './sea.ts';
+import { areaCells, cellKey, inBounds, MIN_SEA_SIZE, type Cell } from './sea.ts';
 
-export const PRACTICE_SIZE = 10;
+/** El mismo tamaño mínimo que la partida real. */
+export const PRACTICE_SIZE = MIN_SEA_SIZE;
 /** Barcos por equipo, contando el tuyo. */
 export const TEAM_SIZE = 5;
 /** Zona que revela un escaneo del espía. */

@@ -3,7 +3,7 @@ import { endOfDay, GameError, type Ctx } from './context.ts';
 import { getBattle, sizeOf, type BattleRecord } from './battle.ts';
 import { keys } from './keys.ts';
 import { getOrCreateShip, type ShipRecord } from './ships.ts';
-import { cellKey, seaSizeFor, type Cell } from '../../shared/sea.ts';
+import { cellKey, MIN_SEA_SIZE, seaSizeFor, type Cell } from '../../shared/sea.ts';
 import type { Side } from '../../shared/victory.ts';
 
 export type PlayerRecord = {
@@ -98,7 +98,7 @@ const placeShip = async (
   throw new GameError('invalid', 'No hay casillas libres en el mar');
 };
 
-/** El mar solo crece: se sube a ~6 casillas por barco sin mover a nadie. */
+/** El mar solo crece (15×15 hasta 15 barcos y luego un lado más por barco) y nunca mueve a nadie. */
 const growSea = async (
   ctx: Ctx,
   day: string,
@@ -107,7 +107,7 @@ const growSea = async (
 ): Promise<void> => {
   const field = side === 'A' ? 'sizeA' : 'sizeB';
   const wanted = seaSizeFor(count);
-  const current = Number((await ctx.store.hGet(keys.battle(day), field)) ?? 10);
+  const current = Number((await ctx.store.hGet(keys.battle(day), field)) ?? MIN_SEA_SIZE);
   if (wanted > current) {
     await ctx.store.hSet(keys.battle(day), { [field]: String(wanted) });
   }
@@ -116,7 +116,7 @@ const growSea = async (
     (await ctx.store.hGet(keys.battle(day), side === 'A' ? 'countA' : 'countB')) ??
       count
   );
-  const after = Number((await ctx.store.hGet(keys.battle(day), field)) ?? 10);
+  const after = Number((await ctx.store.hGet(keys.battle(day), field)) ?? MIN_SEA_SIZE);
   if (seaSizeFor(latest) > after) {
     await ctx.store.hSet(keys.battle(day), {
       [field]: String(seaSizeFor(latest)),

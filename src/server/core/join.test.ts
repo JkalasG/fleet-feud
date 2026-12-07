@@ -6,7 +6,7 @@ import { getPlayer, joinBattle } from './join.ts';
 import { keys } from './keys.ts';
 import { makeCtx, type TestCtx } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
-import { cellKey, inBounds, seaSizeFor } from '../../shared/sea.ts';
+import { cellKey, inBounds, MIN_SEA_SIZE, seaSizeFor } from '../../shared/sea.ts';
 
 const DAY = '2026-12-02';
 
@@ -80,18 +80,20 @@ test('cada barco ocupa una casilla distinta y el mar crece sin moverlos', async 
   const first = await join(ctx, 0);
   cells.add(cellKey(first.cell));
 
-  for (let n = 1; n < 120; n++) {
+  for (let n = 1; n < 40; n++) {
     const r = await join(ctx, n);
     const key = cellKey(r.cell);
     assert.equal(cells.has(key), false, `casilla repetida ${key}`);
     cells.add(key);
     assert.ok(inBounds(r.cell, seaSizeFor(n + 1)));
+    // 15×15 hasta 15 barcos y, desde ahí, una casilla de lado más por barco.
+    assert.equal((await getBattle(ctx, DAY))?.sizeA, Math.max(MIN_SEA_SIZE, n + 1));
   }
 
   const battle = await getBattle(ctx, DAY);
-  assert.equal(battle?.countA, 120);
-  assert.equal(battle?.sizeA, seaSizeFor(120)); // 27
-  assert.equal(battle?.sizeB, 10); // el otro mar no cambia
+  assert.equal(battle?.countA, 40);
+  assert.equal(battle?.sizeA, 40);
+  assert.equal(battle?.sizeB, MIN_SEA_SIZE); // el otro mar no cambia
   // El primer barco sigue donde estaba.
   const firstNow = await getPlayer(ctx, DAY, 't2_0');
   assert.deepEqual({ x: firstNow?.x, y: firstNow?.y }, first.cell);
@@ -109,9 +111,9 @@ test('cada bando tiene su propio mar y su contador', async () => {
 
 test('la colocación evita casillas ya disparadas o reveladas', async () => {
   const ctx = await setup();
-  // Mar de 10×10 con todo disparado salvo (7,3) y revelado salvo (7,3).
-  for (let y = 0; y < 10; y++) {
-    for (let x = 0; x < 10; x++) {
+  // Mar de 15×15 con todo disparado salvo (7,3) y revelado salvo (7,3).
+  for (let y = 0; y < MIN_SEA_SIZE; y++) {
+    for (let x = 0; x < MIN_SEA_SIZE; x++) {
       if (x === 7 && y === 3) continue;
       const field = y % 2 === 0 ? keys.shots(DAY, 'A') : keys.scans(DAY, 'A');
       await ctx.store.hSet(field, { [cellKey({ x, y })]: '{}' });

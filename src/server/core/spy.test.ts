@@ -8,7 +8,7 @@ import { shoot } from './shoot.ts';
 import { parseScan, spy } from './spy.ts';
 import { makeCtx, type TestCtx } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
-import { areaCells, cellKey, type Cell } from '../../shared/sea.ts';
+import { areaCells, cellKey, MIN_SEA_SIZE, type Cell } from '../../shared/sea.ts';
 
 const DAY = '2026-12-02';
 
@@ -61,7 +61,7 @@ test('el espía revela los barcos de la zona y los marca como avistados', async 
 
   const result = await spy(ctx, { day: DAY, userId: 'a1', cell: target });
   // Sin bonus: 3×3 centrado en la casilla, recortado si cae en el borde del mar.
-  assert.equal(result.scanned.length, areaCells(target, 'square3', 10).length);
+  assert.equal(result.scanned.length, areaCells(target, 'square3', MIN_SEA_SIZE).length);
   assert.equal(result.spotted.length, 1);
   assert.equal(result.spotted[0]?.username, 'u_b1');
   assert.equal(result.spotted[0]?.shipName, 'SS u_b1');

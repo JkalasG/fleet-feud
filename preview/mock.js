@@ -11,8 +11,8 @@ const now = Date.now();
 const battle = {
   day: '2026-12-02', question: 'Pineapple on pizza?', optionA: 'Pineapple', optionB: 'No Pineapple',
   emojiA: '🍍', emojiB: '🚫', suggestedBy: '', status: 'open', endsAt: now + 5 * 3600e3,
-  // ?size=N cambia el tamaño del tablero (10 a 64) para revisar cómo se adapta el paisaje.
-  countA: 7, countB: 6, sizeA: Number(q.get('size') ?? 12), sizeB: Number(q.get('size') ?? 12), percentA: 16, percentB: 33, winner: '',
+  // ?size=N cambia el tamaño del tablero (15 a 64) para revisar cómo se adapta el paisaje.
+  countA: 7, countB: 6, sizeA: Number(q.get('size') ?? 15), sizeB: Number(q.get('size') ?? 15), percentA: 16, percentB: 33, winner: '',
 };
 const joined = q.get('view') !== 'poll';
 const state = {

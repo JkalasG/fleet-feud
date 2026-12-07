@@ -2,15 +2,12 @@
 
 export type Cell = { x: number; y: number };
 
-export const CELLS_PER_SHIP = 6;
-export const MIN_SEA_SIZE = 10;
+export const MIN_SEA_SIZE = 15;
 export const MAX_SEA_SIZE = 64;
 
-/** Lado del mar cuadrado para `ships` barcos: ~6 casillas por barco, mínimo 10×10. */
-export const seaSizeFor = (ships: number): number => {
-  const wanted = Math.ceil(Math.sqrt(Math.max(0, ships) * CELLS_PER_SHIP));
-  return Math.min(MAX_SEA_SIZE, Math.max(MIN_SEA_SIZE, wanted));
-};
+/** Lado del mar cuadrado para `ships` barcos: 15×15 hasta 15 barcos y, a partir de ahí, una casilla más de lado por barco. */
+export const seaSizeFor = (ships: number): number =>
+  Math.min(MAX_SEA_SIZE, Math.max(MIN_SEA_SIZE, Math.floor(ships)));
 
 export const cellKey = (cell: Cell): string => `${cell.x},${cell.y}`;
 

@@ -7,7 +7,7 @@ import { keys } from './keys.ts';
 import { parseShot, shoot } from './shoot.ts';
 import { makeCtx, type TestCtx } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
-import { cellKey, type Cell } from '../../shared/sea.ts';
+import { cellKey, MIN_SEA_SIZE, type Cell } from '../../shared/sea.ts';
 
 const DAY = '2026-12-02';
 
@@ -25,10 +25,10 @@ const where = async (ctx: TestCtx, id: string): Promise<Cell> => {
   return { x: p!.x, y: p!.y };
 };
 
-/** Una casilla del mar de 10×10 donde no hay nadie. */
+/** Una casilla del mar de 15×15 donde no hay nadie. */
 const emptyCell = async (ctx: TestCtx, sea: 'A' | 'B'): Promise<Cell> => {
-  for (let y = 0; y < 10; y++) {
-    for (let x = 0; x < 10; x++) {
+  for (let y = 0; y < MIN_SEA_SIZE; y++) {
+    for (let x = 0; x < MIN_SEA_SIZE; x++) {
       const taken = await ctx.store.hGet(keys.occupancy(DAY, sea), cellKey({ x, y }));
       if (!taken) return { x, y };
     }
@@ -93,7 +93,7 @@ test('solo un disparo por hora y se recarga en la siguiente', async () => {
   const cell = await emptyCell(ctx, 'B');
   await shoot(ctx, { day: DAY, userId: 'a1', cell });
 
-  const second = { x: (cell.x + 1) % 10, y: cell.y };
+  const second = { x: (cell.x + 1) % MIN_SEA_SIZE, y: cell.y };
   try {
     await shoot(ctx, { day: DAY, userId: 'a1', cell: second });
     assert.fail('debía fallar por tiempo');
@@ -145,7 +145,7 @@ test('disparar a una casilla ya disparada falla y no gasta el turno', async () =
     'already_shot'
   );
   // a2 conserva su disparo de esta hora.
-  const other = { x: (cell.x + 3) % 10, y: (cell.y + 3) % 10 };
+  const other = { x: (cell.x + 3) % MIN_SEA_SIZE, y: (cell.y + 3) % MIN_SEA_SIZE };
   assert.ok((await shoot(ctx, { day: DAY, userId: 'a2', cell: other })).cells.length > 0);
 });
 
@@ -155,7 +155,7 @@ test('no se puede disparar fuera del mar, sin unirse o con el barco hundido', as
   await join(ctx, 'b1', 'B');
 
   assert.equal(
-    await code(shoot(ctx, { day: DAY, userId: 'a1', cell: { x: 10, y: 0 } })),
+    await code(shoot(ctx, { day: DAY, userId: 'a1', cell: { x: MIN_SEA_SIZE, y: 0 } })),
     'out_of_bounds'
   );
   assert.equal(

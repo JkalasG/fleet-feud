@@ -54,8 +54,10 @@ test('hundir toda la flota enemiga es victoria y hundir la tuya, derrota', () =>
   const win = createPractice(layout, 'Me');
   for (const ship of layout.enemy) playerShoot(win, ship);
   assert.equal(outcomeOf(win), 'A');
-  const lose = createPractice(layout, 'Me');
-  for (let i = 0; i < 400 && !outcomeOf(lose); i += 1) ghostTurn(lose, lcg(i + 3));
+  // Mis barcos en la primera columna: con `random() = 0` cada enemigo dispara a la primera casilla
+  // sin disparar (columna a columna, de arriba abajo), así que los cinco caen en un solo turno.
+  const lose = createPractice({ ...layout, mine: [0, 1, 2, 3, 4].map((y) => ({ x: 0, y })) }, 'Me');
+  ghostTurn(lose, () => 0);
   assert.equal(outcomeOf(lose), 'B');
 });
 

@@ -10,6 +10,7 @@ import {
 import { HOUR_MS } from './context.ts';
 import { makeCtx } from './testing.ts';
 import { POLLS } from '../../shared/polls.ts';
+import { MIN_SEA_SIZE } from '../../shared/sea.ts';
 
 const poll = POLLS[0]!;
 
@@ -23,7 +24,7 @@ test('crear la batalla guarda la encuesta y queda abierta', async () => {
   assert.equal(battle.status, 'open');
   assert.equal(battle.question, poll.question);
   assert.equal(battle.countA, 0);
-  assert.equal(battle.sizeA, 10);
+  assert.equal(battle.sizeA, MIN_SEA_SIZE);
   assert.equal(battle.winner, '');
   assert.equal(await ctx.store.get('ff:current'), '2026-12-02');
   assert.equal(await ctx.store.get('ff:post:t3_abc'), '2026-12-02');

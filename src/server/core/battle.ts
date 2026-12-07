@@ -4,6 +4,7 @@ import { hourSlot } from './context.ts';
 import { keys } from './keys.ts';
 import { bonusForSide, type SideBonus } from '../../shared/bonus.ts';
 import type { Poll } from '../../shared/polls.ts';
+import { MIN_SEA_SIZE } from '../../shared/sea.ts';
 import { otherSide, type Outcome, type Side, type SideScore } from '../../shared/victory.ts';
 
 export type BattleStatus = 'open' | 'closed';
@@ -57,8 +58,8 @@ const parseBattle = (raw: Record<string, string>): BattleRecord | null => {
     postId: raw.postId ?? '',
     countA: num(raw.countA),
     countB: num(raw.countB),
-    sizeA: num(raw.sizeA, 10),
-    sizeB: num(raw.sizeB, 10),
+    sizeA: num(raw.sizeA, MIN_SEA_SIZE),
+    sizeB: num(raw.sizeB, MIN_SEA_SIZE),
     sunkA: num(raw.sunkA),
     sunkB: num(raw.sunkB),
     lastSinkA: num(raw.lastSinkA),
@@ -96,8 +97,8 @@ export const createBattle = async (
       postId,
       countA: '0',
       countB: '0',
-      sizeA: '10',
-      sizeB: '10',
+      sizeA: String(MIN_SEA_SIZE),
+      sizeB: String(MIN_SEA_SIZE),
       sunkA: '0',
       sunkB: '0',
       lastSinkA: '0',
