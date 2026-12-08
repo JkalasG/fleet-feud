@@ -21,7 +21,7 @@ const render = (state: GameState): void => {
   if (barB instanceof HTMLElement) barB.style.width = `${100 - share(battle.countA, battle.countB)}%`;
 
   // Aviso para quien ya juega: te han localizado, o cuánto falta para el siguiente disparo.
-  let note: HTMLElement | null = null;
+  let note: HTMLElement | null;
   if (closed) {
     const won = (name: string): HTMLElement => labeled('trophy', tr(name + ' won', 'Ganó ' + name));
     note =
