@@ -64,7 +64,7 @@ test('las piezas básicas están disponibles desde el nivel 1', () => {
 });
 
 test('al subir de nivel se anuncian las piezas nuevas', () => {
-  assert.deepEqual(piecesUnlockedAt(2).map((p) => p.id), ['striped']);
+  assert.deepEqual(piecesUnlockedAt(2).map((p) => p.id), ['green', 'striped']);
   assert.deepEqual(piecesUnlockedAt(1), []);
   assert.ok(PIECES.color.some((p) => p.id === 'gold' && p.level === 6));
 });

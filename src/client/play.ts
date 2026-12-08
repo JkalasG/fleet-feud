@@ -8,16 +8,18 @@ import { langButton, tr } from './i18n.ts';
 import { icon, labeled, sideMark } from './icons.ts';
 import { hint, showRules } from './hints.ts';
 import { showLeaderboard } from './leaderboard.ts';
-import { showMapPicker } from './mapPicker.ts';
+import { mapName, showMapPicker } from './mapPicker.ts';
+import { isMapUnlocked, mapOfDay, playerMap, readMapChoice, saveMapChoice, type MapProgress } from './maps.ts';
 import { showResults } from './results.ts';
 import { createSea } from './sea.ts';
 import { showSession } from './session.ts';
-import { emptyBoard, type BoardData, type Duel } from './seaView.ts';
+import { DEFAULT_THEME, emptyBoard, type BoardData, type Duel, type SceneTheme } from './seaView.ts';
 import { createThermometer } from './thermometer.ts';
 import type { GameState, MeView, ShootResponse, ShotView } from '../shared/protocol.ts';
 import { areaCells, cellKey, cellLabel, type Cell } from '../shared/sea.ts';
 import { rankForXp } from '../shared/progression.ts';
 import { SHOT_RECHARGE_MS } from '../shared/rules.ts';
+import { TEAM_SIZE } from '../shared/practice.ts';
 import type { Side } from '../shared/victory.ts';
 
 type PlayOptions = {
@@ -29,9 +31,9 @@ type PlayOptions = {
   onRefresh: () => Promise<void>;
   /** Acciones alternativas (modo práctica). Sin esto se usa el servidor. */
   api?: ActionApi;
-  /** Presente solo en el modo práctica. */
-  practice?: { session: PracticeSession; onRestart: () => void; onExit: () => void };
-  /** Si se da, la pantalla de espera ofrece jugar la práctica. */
+  /** Presente solo en el modo rápido. `onNormal` vuelve a la batalla real, con sus límites. */
+  practice?: { session: PracticeSession; onRestart: () => void; onNormal: () => void };
+  /** Si se da, la batalla real ofrece abrir el modo rápido. */
   onPractice?: () => void;
 };
 
@@ -75,6 +77,8 @@ const SPY_TEXT = (): string =>
     'Ahora eres ESPÍA. Cada hora, escanea una zona del mar enemigo para mostrar sus barcos a tu equipo.'
   );
 
+const postLink = (postId: string): string => `https://www.reddit.com/comments/${postId.replace('t3_', '')}`;
+
 const clockTime = (at: number): string =>
   new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -91,8 +95,18 @@ const modal = (...content: (HTMLElement | string)[]): HTMLElement => {
   return overlay;
 };
 
+/** Mapa del modo rápido: empieza en el de lava y recuerda el cambio mientras el juego siga abierto. */
+let quickMap: SceneTheme = DEFAULT_THEME;
+
 export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice, onPractice }: PlayOptions): Play => {
   const act: ActionApi = api ?? { shoot, spy, move };
+  const spyText = (): string =>
+    practice
+      ? tr(
+          "You're now a SPY. Scan areas of the enemy sea as often as you like to reveal their ships to your team.",
+          'Ahora eres ESPÍA. Escanea zonas del mar enemigo todas las veces que quieras para mostrar sus barcos a tu equipo.'
+        )
+      : SPY_TEXT();
   let state = initial;
   let offset = initial.now - Date.now();
   let moveMode = false;
@@ -108,7 +122,15 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   let teamTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Un solo mapa con los dos mares: el enemigo (donde se apunta) y el propio (donde se mueve el barco).
-  const sea = createSea((board, cell) => (board === 'enemy' ? selectEnemy(cell) : selectMine(cell)));
+  const progress = (): MapProgress => ({
+    level: rankForXp(state.ship?.xp ?? 0).level,
+    played: state.ship?.played ?? 0,
+    damageToday: state.me?.damageDealt ?? 0,
+  });
+  const sea = createSea(
+    (board, cell) => (board === 'enemy' ? selectEnemy(cell) : selectMine(cell)),
+    practice ? quickMap : playerMap(initial.battle.day, readMapChoice(), progress())
+  );
   // El indicador corre mientras apuntas y se para en el número que marque al pulsar Disparar.
   const thermo = createThermometer();
 
@@ -210,10 +232,13 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     help.setAttribute('aria-label', tr('Help', 'Ayuda'));
     help.addEventListener('click', showRules);
     const board = practice
-      ? el('button', 'mode-toggle secondary', icon('x'))
+      ? el('button', 'mode-toggle secondary', labeled('sailboat', tr('Normal', 'Normal')))
       : el('button', 'mode-toggle secondary', icon('trophy'));
-    board.setAttribute('aria-label', practice ? tr('Leave practice', 'Salir de la práctica') : tr('Leaderboard', 'Clasificación'));
-    board.addEventListener('click', () => (practice ? practice.onExit() : showLeaderboard(state)));
+    board.setAttribute('aria-label', practice ? tr('Play as a normal player', 'Entrar como jugador normal') : tr('Leaderboard', 'Clasificación'));
+    board.addEventListener('click', () => (practice ? practice.onNormal() : showLeaderboard(state)));
+    const quick = el('button', 'mode-toggle secondary', icon('zap'));
+    quick.setAttribute('aria-label', tr('Quick mode', 'Modo rápido'));
+    quick.addEventListener('click', () => onPractice?.());
     const mode = sea.mode();
     const toggle = el('button', 'mode-toggle secondary', mode === '3d' ? '2D' : '3D');
     toggle.addEventListener('click', async () => {
@@ -222,22 +247,33 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     // Cambiar el diseño del mapa solo tiene sentido en 3D.
     const maps = el('button', 'mode-toggle secondary', icon('map'));
     maps.setAttribute('aria-label', tr('Change map', 'Cambiar mapa'));
-    maps.addEventListener('click', () =>
-      showMapPicker(sea.theme(), (theme) => sea.setTheme(theme))
-    );
+    maps.addEventListener('click', () => {
+      const today = practice ? null : mapOfDay(state.battle.day);
+      showMapPicker({
+        current: sea.theme(),
+        today,
+        isUnlocked: (theme) => practice !== undefined || isMapUnlocked(theme, progress()),
+        onPick: (theme) => {
+          sea.setTheme(theme);
+          if (practice) quickMap = theme;
+          else saveMapChoice(theme === today ? null : theme);
+        },
+      });
+    });
     header.replaceChildren(el('div', 'scoreboard', score(left, 'left'), el('span', 'vs', 'VS'), score(right, 'right')));
     hud.replaceChildren(
       el(
         'span',
         'meta',
         practice
-          ? labeled('ghost', tr('PRACTICE · no XP', 'PRÁCTICA · sin XP'))
+          ? labeled('zap', tr('QUICK · ∞', 'RÁPIDO · ∞'))
           : open
             ? labeled('hourglass', tr(`${formatTimeLeft(battle.endsAt - now())} left`, `quedan ${formatTimeLeft(battle.endsAt - now())}`))
             : labeled('lock', tr('closed', 'cerrada'))
       ),
       el('span', 'spacer'),
       me && !me.alive ? labeled('scan-eye', tr('SPY', 'ESPÍA'), 'pill') : '',
+      onPractice ? quick : '',
       mode === '3d' ? maps : '',
       toggle,
       board,
@@ -260,19 +296,54 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       labeled(
         'triangle-alert',
         me.canMove
-          ? tr(`You've been spotted at ${clockTime(me.spottedAt)}! Move →`, `¡Te han localizado a las ${clockTime(me.spottedAt)}! Muévete →`)
+          ? practice
+            ? tr('The ghosts found you! Tap here to move your ship →', '¡Los fantasmas te encontraron! Toca aquí para mover tu barco →')
+            : tr(`You've been spotted at ${clockTime(me.spottedAt)}! Move →`, `¡Te han localizado a las ${clockTime(me.spottedAt)}! Muévete →`)
           : tr(`You've been spotted. No moves left — good luck, captain.`, `Te han localizado. No te quedan movimientos: suerte, capitán.`)
       )
     );
   };
-  banner.addEventListener('click', () => {
-    if (state.me?.canMove) {
-      moveMode = true;
-      moveTarget = null;
-      redraw();
-      renderPanel();
-    }
-  });
+  const startMove = (): void => {
+    if (!state.me?.canMove) return;
+    moveMode = true;
+    moveTarget = null;
+    redraw();
+    renderPanel();
+  };
+  banner.addEventListener('click', startMove);
+
+  /** Recomendación al recibir un impacto en el modo rápido. */
+  const moveAdvice = (damage: number): void => {
+    const go = el('button', 'fire a', labeled('navigation', tr('Move my ship', 'Mover mi barco')));
+    const stay = el('button', 'secondary', tr('Stay and keep firing', 'Quedarme y seguir disparando'));
+    const overlay = el(
+      'div',
+      'modal',
+      el(
+        'div',
+        'modal-card',
+        el('h3', '', labeled('triangle-alert', tr(`Your ship was hit! −${damage} HP`, `¡Le dieron a tu barco! −${damage} HP`))),
+        el('p', '', tr('You can move your ship: the ghosts lose track of you.', 'Puedes mover tu barco: los fantasmas te pierden de vista.')),
+        go,
+        stay
+      )
+    );
+    go.addEventListener('click', () => {
+      overlay.remove();
+      startMove();
+    });
+    stay.addEventListener('click', () => overlay.remove());
+    document.body.append(overlay);
+  };
+
+  /** Anima el fuego enemigo y devuelve el daño que recibió tu barco (0 si no le dieron). */
+  const playIncoming = async (incoming: ShootResponse['incoming']): Promise<number> => {
+    if (!incoming || incoming.length === 0) return 0;
+    await sea.play({ kind: 'incoming', cells: incoming });
+    const damage = incoming.find((shot) => shot.onYou)?.damage ?? 0;
+    if (damage > 0) navigator.vibrate?.(120);
+    return damage;
+  };
 
   // ---- Panel inferior ----
   const actionButton = el('button', 'fire');
@@ -325,11 +396,19 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       el(
         'div',
         'vital-text',
-        el('div', 'vital-line', el('strong', 'vital-num', `${me.shots}/${me.maxShots}`), el('span', 'vital-label', tr('shots', 'disparos'))),
+        el('div', 'vital-line', el('strong', 'vital-num', practice ? '∞' : `${me.shots}/${me.maxShots}`), el('span', 'vital-label', tr('shots', 'disparos'))),
         ...(recharging ? [el('span', 'vital-sub', labeled('timer', tr(`+1 in ${clock}`, `+1 en ${clock}`)))] : [])
       )
     );
   };
+
+  const quickButton = (text: string, style: string): HTMLButtonElement => {
+    const button = el('button', style, labeled('zap', text));
+    button.addEventListener('click', () => onPractice?.());
+    return button;
+  };
+  // Mientras esperas la recarga puedes seguir jugando en el modo rápido.
+  const quickWait = quickButton(tr('Quick mode while you wait', 'Modo rápido mientras esperas'), 'secondary');
 
   const renderEnemyPanel = (): void => {
     const { me, battle } = state;
@@ -338,7 +417,17 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       thermo.element.hidden = true;
       const results = el('button', 'fire', labeled('trophy', tr('See results', 'Ver resultados')));
       results.addEventListener('click', openResults);
-      firePanel.replaceChildren(results);
+      const extra: HTMLElement[] = [];
+      const todayPostId = state.todayPostId;
+      if (!practice && todayPostId) {
+        const today = el('button', 'fire a', labeled('sailboat', tr("Play today's battle", 'Jugar la batalla de hoy')));
+        today.addEventListener('click', () => navigateTo(postLink(todayPostId)));
+        extra.push(today);
+      }
+      if (!practice && onPractice) {
+        extra.push(quickButton(tr(`Quick mode: ${TEAM_SIZE} vs ${TEAM_SIZE}`, `Modo rápido: ${TEAM_SIZE} vs ${TEAM_SIZE}`), 'fire spy'));
+      }
+      firePanel.replaceChildren(results, ...extra);
       return;
     }
     const rivals = me.side === 'A' ? battle.countB : battle.countA;
@@ -357,8 +446,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
           toast(url || tr('Copy the link from the address bar', 'Copia el enlace de la barra de direcciones'));
         }
       });
-      const solo = el('button', 'fire spy', labeled('ghost', tr('Play solo (practice)', 'Jugar solo (práctica)')));
-      solo.addEventListener('click', () => onPractice?.());
+      const solo = quickButton(tr(`Quick mode: ${TEAM_SIZE} vs ${TEAM_SIZE}`, `Modo rápido: ${TEAM_SIZE} vs ${TEAM_SIZE}`), 'fire spy');
       firePanel.replaceChildren(
         el('p', 'status', tr('Waiting for the other side… Invite a friend!', 'Esperando al otro bando… ¡Invita a un amigo!')),
         share,
@@ -367,6 +455,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       return;
     }
     const spying = !me.alive;
+    quickWait.hidden = !onPractice || me.actionReady;
     const shape = spying ? me.spyShape : me.shotShape;
     const cells = selected ? areaCells(selected, shape, sizes().enemy).length : 0;
     const target = selected ? cellLabel(selected) : '';
@@ -401,7 +490,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
       thermo.element.hidden = true;
       status.className = 'status';
       status.replaceChildren();
-      firePanel.replaceChildren(status, actionButton);
+      firePanel.replaceChildren(status, quickWait, actionButton);
       return;
     }
     // Con el barco a flote: el termómetro (en el borde izquierdo del mar) corre mientras hay una casilla apuntada y
@@ -411,7 +500,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     fireStats.replaceChildren(hpStat(me), shotsStat(me));
     // El botón no se saca del panel en cada cuenta atrás: así no se pierde un toque que esté en curso.
     if (firePanel.firstChild !== fireStats || firePanel.lastChild !== actionButton) {
-      firePanel.replaceChildren(fireStats, actionButton);
+      firePanel.replaceChildren(fireStats, quickWait, actionButton);
     }
   };
 
@@ -426,13 +515,16 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     let danger = false;
     if (!me.alive) condition = labeled('skull', tr(`Sunk — you're now a spy`, `Hundido: ahora eres espía`));
     else if (me.spottedAt !== null) {
-      condition = labeled('triangle-alert', tr(`Spotted at ${clockTime(me.spottedAt)} — move now!`, `Localizado a las ${clockTime(me.spottedAt)}: ¡muévete ya!`));
+      condition = practice
+        ? labeled('triangle-alert', tr('Under fire: move now!', 'Bajo fuego: ¡muévete ya!'))
+        : labeled('triangle-alert', tr(`Spotted at ${clockTime(me.spottedAt)} — move now!`, `Localizado a las ${clockTime(me.spottedAt)}: ¡muévete ya!`));
       danger = true;
     }
     const moveButton = el('button', 'fire a');
     const open = state.battle.status === 'open';
     if (moveMode) {
-      moveButton.textContent = moveTarget ? tr(`Move to ${cellLabel(moveTarget)} (1 left today)`, `Mover a ${cellLabel(moveTarget)} (1 restante hoy)`) : tr('Tap a free square', 'Toca una casilla libre');
+      const limit = practice ? '' : tr(' (1 left today)', ' (1 restante hoy)');
+      moveButton.textContent = moveTarget ? tr(`Move to ${cellLabel(moveTarget)}`, `Mover a ${cellLabel(moveTarget)}`) + limit : tr('Tap a free square', 'Toca una casilla libre');
       moveButton.disabled = !moveTarget || busy;
     } else {
       moveButton.replaceChildren(
@@ -509,7 +601,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   };
 
   const sunkModal = (): void => {
-    modal(el('h3', '', labeled('skull', tr('Your ship was sunk', 'Tu barco fue hundido'))), el('p', '', SPY_TEXT()));
+    modal(el('h3', '', labeled('skull', tr('Your ship was sunk', 'Tu barco fue hundido'))), el('p', '', spyText()));
   };
 
   // Resultados: los reales, o el resumen de la práctica.
@@ -521,15 +613,15 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     const summary = practice.session.summary();
     const won = summary.outcome === 'A';
     const again = el('button', 'fire a', labeled('rotate-ccw', tr('Play again', 'Jugar otra vez')));
-    const back = el('button', 'secondary', tr('Back to the battle', 'Volver a la batalla'));
+    const back = el('button', 'secondary', labeled('sailboat', tr('Play as a normal player', 'Entrar como jugador normal')));
     const card = el(
       'div',
       'modal-card results',
       el('h2', '', won ? labeled('trophy', tr('VICTORY!', '¡VICTORIA!')) : labeled('anchor', tr('DEFEAT', 'DERROTA'))),
-      el('p', 'hint', tr('Practice only: no XP, rank or ranking.', 'Solo práctica: sin XP, rango ni clasificación.')),
+      el('p', 'hint', tr('Quick mode: no XP, rank or leaderboard.', 'Modo rápido: sin XP, rango ni clasificación.')),
       el('div', 'stat', el('span', '', labeled('flame', tr('Ghosts you sank', 'Fantasmas que hundiste'))), el('strong', '', String(summary.yourSinks))),
       el('div', 'stat', el('span', '', labeled('handshake', tr('Sunk by your allies', 'Hundidos por tus aliados'))), el('strong', '', String(summary.teamSinks))),
-      el('div', 'stat', el('span', '', labeled('anchor', tr('Your fleet lost', 'Barcos perdidos'))), el('strong', '', `${summary.mineSunk}/5`)),
+      el('div', 'stat', el('span', '', labeled('anchor', tr('Your fleet lost', 'Barcos perdidos'))), el('strong', '', `${summary.mineSunk}/${TEAM_SIZE}`)),
       again,
       back
     );
@@ -540,7 +632,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     });
     back.addEventListener('click', () => {
       overlay.remove();
-      practice.onExit();
+      practice.onNormal();
     });
     document.body.append(overlay);
   };
@@ -578,8 +670,13 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         // Si el barco sigue a flote, la casilla queda apuntada para poder repetir.
         const keep = response.cells.some((c) => c.x === cell.x && c.y === cell.y && c.result === 'hit' && (c.hp ?? 0) > 0);
         selected = keep ? cell : null;
-        apply(response.state);
         if (response.cells.some((c) => c.result === 'hit')) navigator.vibrate?.(60);
+        const taken = await playIncoming(response.incoming);
+        const hadMap = isMapUnlocked('archipelago', progress());
+        apply(response.state);
+        if (!practice && !hadMap && isMapUnlocked('archipelago', progress())) {
+          toast(tr(`New map unlocked: ${mapName('archipelago')}!`, `¡Mapa desbloqueado: ${mapName('archipelago')}!`), 'map');
+        }
         // Sin disparos guardados la sesión termina: tarjeta con el resumen (la explicación de la recarga ya va en ella).
         const spent = !practice && !response.battleOver && response.state.me?.alive === true && response.state.me.shots === 0;
         if (!practice && !spent) {
@@ -590,6 +687,8 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         }
         const first = response.sunk[0];
         const sunkNotice = first ? showSunk(first.username, first.shipName) : null;
+        // Va después del aviso de hundimiento para quedar encima: es lo urgente.
+        if (taken > 0 && response.state.me?.alive && !response.battleOver) moveAdvice(taken);
         if (spent) {
           // Ya se ha enseñado hoy: al volver a abrir el juego con 0 disparos no se repite.
           seenOnce(`session-${response.state.battle.day}`);
@@ -610,6 +709,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
         const response = await act.spy(cell);
         await sea.play({ kind: 'scan', cells: areaCells(cell, me.spyShape, sizes().enemy) });
         selected = null;
+        await playIncoming(response.incoming);
         apply(response.state);
         toast(
           response.spotted.length > 0
@@ -726,15 +826,10 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
   document.addEventListener('keydown', onKey);
 
   render();
-  if (initial.me?.alive && initial.battle.status === 'open') {
+  if (!practice && initial.me?.alive && initial.battle.status === 'open') {
     hint(
-      practice ? 'practice-aim' : 'aim',
-      practice
-        ? tr('Practice: every time you act, the ghosts answer. Sink all 5 enemy ghosts!', 'Práctica: cada vez que actúas, los fantasmas responden. ¡Hunde a los 5 fantasmas enemigos!')
-        : tr(
-            'Tap an enemy square, then FIRE. The thermometer sets your damage.',
-            'Toca una casilla enemiga y pulsa DISPARAR. El termómetro marca tu daño.'
-          )
+      'aim',
+      tr('Tap an enemy square, then FIRE. The thermometer sets your damage.', 'Toca una casilla enemiga y pulsa DISPARAR. El termómetro marca tu daño.')
     );
   }
   // Si vuelves con los disparos ya gastados, el resumen sale una vez al día (aquí no hay hundimiento que esperar).
@@ -745,7 +840,7 @@ export const createPlay = ({ initial, onState, onEdit, onRefresh, api, practice,
     hint('spy', tr('Scan an area to reveal enemy ships to your team.', 'Escanea una zona para mostrar los barcos enemigos a tu equipo.'));
     modal(
       el('h3', '', labeled('skull', tr('Your ship was sunk', 'Tu barco fue hundido'))),
-      el('p', '', SPY_TEXT())
+      el('p', '', spyText())
     );
   }
 

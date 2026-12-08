@@ -23,10 +23,11 @@ const joined = q.get('view') !== 'poll';
 const buildState = (joined) => ({
   now, battle,
   me: joined ? {
-    side: 'A', username: 'jkalasG', shipName: 'SS jkalasG', cell: { x: 4, y: 5 }, alive: true,
-    actionReady: true, nextActionAt: now + 14 * 60e3 + 22e3, canMove: true, spottedAt: null, sinks: 1, spySinks: 0,
+    // ?sunk=1 muestra el juego como barco hundido (espía).
+    side: 'A', username: 'jkalasG', shipName: 'SS jkalasG', cell: { x: 4, y: 5 }, alive: !q.get('sunk'),
+    actionReady: Number(q.get('shots') ?? 2) > 0, nextActionAt: now + 14 * 60e3 + 22e3, canMove: !q.get('sunk'), spottedAt: null, sinks: 1, spySinks: 0,
     hp: Number(q.get('hp') ?? 11), maxHp: 15, shots: Number(q.get('shots') ?? 2), maxShots: 3, damageDealt: 9,
-    shotShape: 'single', spyShape: 'single', bonusRatio: 1,
+    shotShape: 'single', spyShape: q.get('sunk') ? 'square3' : 'single', bonusRatio: 1,
   } : null,
   ship: joined ? { name: 'SS jkalasG', look: { hull: 'sloop', color: 'purple', sail: 'square', flag: 'plain' }, xp: Number(q.get('xp') ?? 40), streak: 1, streakToday: Number(q.get('streak') ?? 2), played: 3, wins: 1 } : null,
   enemy: joined ? {
@@ -44,8 +45,12 @@ const buildState = (joined) => ({
     shots: [{ x: 1, y: 1, result: 'water', by: 'x', at: now }, { x: 6, y: 6, result: 'hit', by: 'x', at: now, hp: 0 }, { x: 4, y: 5, result: 'hit', by: 'x', at: now, hp: 11 }],
     allies: [{ x: 2, y: 8, alive: true, hp: 15 }, { x: 9, y: 4, alive: true, hp: 6 }, { x: 6, y: 6, alive: false, hp: 0 }, { x: 10, y: 10, alive: true, hp: 2 }],
   } : null,
-  result: null,
+  // ?result=1 añade un resultado final de ejemplo (con status=closed).
+  result: q.get('result') ? { won: true, sinks: 3, spySinks: 1, survived: true, streak: 3, xp: 154, totalXp: 340, level: 3, leveledUp: true } : null,
+  ...(battle.status === 'closed' ? { todayPostId: 't3_today' } : {}),
 });
+// Con ?result=1 el bando del jugador gana: los porcentajes acompañan.
+if (q.get('result')) Object.assign(battle, { percentA: 67, percentB: 33, winner: 'A' });
 let state = buildState(joined);
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 const realFetch = window.fetch.bind(window);
@@ -57,7 +62,8 @@ window.fetch = async (url, init) => {
   if (path.endsWith('/join')) { state = buildState(true); return json({ type: 'join', alreadyJoined: false, state }); }
   if (path.endsWith('/shoot')) {
     // ?water=1 fuerza que el disparo caiga al agua (para revisar ese caso).
-    const hit = q.get('water') ? false : body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
+    // ?sure=1 fuerza que el disparo acierte (para el video).
+    const hit = q.get('sure') ? true : q.get('water') ? false : body.x === 7 && body.y === 3 ? false : (body.x + body.y) % 3 === 0;
     const damage = Number(body.damage ?? 1);
     window.__lastShot = { ...body, mode: document.querySelector('.thermo')?.dataset.mode };
     state.me.shots = Math.max(0, state.me.shots - 1);
@@ -71,6 +77,13 @@ window.fetch = async (url, init) => {
       sunk: hp === 0 ? [{ username: 'Kraken', shipName: 'Sea Wolf', x: body.x, y: body.y }] : [], nextActionAt: Date.now() + 1000, battleOver: null, state });
     return json({ type: 'shoot', cells: [{ x: body.x, y: body.y, result: hit ? 'hit' : 'water', ...(hit ? { damage, hp: 0 } : {}) }], skipped: 0,
       sunk: hit ? [{ username: 'Barnacle', shipName: 'Storm Chaser', x: body.x, y: body.y }] : [], nextActionAt: Date.now() + 1000, battleOver: null, state });
+  }
+  if (path.endsWith('/spy')) {
+    const at = Date.now();
+    const found = [{ x: body.x, y: body.y }, { x: body.x + 1, y: body.y - 1 }];
+    state.enemy.spotted.push(...found.map((c, i) => ({ ...c, at, ship: { username: ['Corsair', 'Nomad'][i], name: ['Iron Tide', 'Dusk Runner'][i] } })));
+    state.me.actionReady = false;
+    return json({ type: 'spy', scanned: 9, spotted: found.map((c, i) => ({ ...c, at, username: ['Corsair', 'Nomad'][i], shipName: ['Iron Tide', 'Dusk Runner'][i] })), nextActionAt: at + 3600e3, state });
   }
   if (path.endsWith('/move')) {
     const from = state.me.cell; state.me.cell = { x: body.x, y: body.y };
@@ -103,28 +116,36 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 window.addEventListener('error', (e) => { const p = document.createElement('pre'); p.id = 'err'; p.textContent = String(e.message) + ' @' + e.filename + ':' + e.lineno; document.body.append(p); });
 window.addEventListener('unhandledrejection', (e) => { const p = document.createElement('pre'); p.id = 'err'; p.textContent = 'rej ' + String(e.reason && (e.reason.stack || e.reason)); document.body.append(p); });
 for (const level of ['error', 'warn']) { const orig = console[level].bind(console); console[level] = (...a) => { orig(...a); const p = document.createElement('pre'); p.id = 'err'; p.textContent = level + ': ' + a.map(String).join(' '); document.body.append(p); }; }
-// Práctica: ?act=practice abre el modo; ?act=practice-shoot además dispara varias veces.
+// ?picker=1 abre el selector de mapas (solo en 3D).
+if (q.get('picker')) setTimeout(() => document.querySelector('button[aria-label="Change map"]')?.click(), 3500);
+// ?dismiss=1 cierra la tarjeta de fin de sesión.
+if (q.get('dismiss')) setTimeout(() => [...document.querySelectorAll('button')].find((x) => /Back to the battle|Volver a la batalla/.test(x.textContent))?.click(), 3000);
+// Modo rápido: ?act=quick-intro lo abre; ?act=practice además cierra la tarjeta de entrada y
+// ?act=practice-shoot dispara varias veces.
 (async () => {
   const act = q.get('act') ?? '';
-  if (!act.startsWith('practice')) return;
+  if (!act.startsWith('practice') && act !== 'quick-intro') return;
+  const press = (pattern) => [...document.querySelectorAll('button')].find((x) => pattern.test(x.textContent));
   for (let i = 0; i < 40; i += 1) {
-    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.includes('👻'));
+    const b = press(/Quick mode|Modo rápido/);
     if (b) { b.click(); break; }
     await sleep(250);
   }
   await sleep(800);
-  document.querySelector('.hint-ok')?.click();
+  if (act === 'quick-intro') return;
+  press(/Start quick battle|Empezar batalla rápida/)?.click();
   if (act !== 'practice-shoot') return;
-  for (let i = 0; i < 4; i += 1) {
-    const canvas = document.querySelector('.board-wrap canvas');
+  // ?n=N cambia cuántas veces dispara.
+  for (let i = 0; i < Number(q.get('n') ?? 4); i += 1) {
+    const canvas = document.querySelector('.board-wrap canvas, .scene-wrap canvas');
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const px = rect.width / 10;
-    for (const type of ['pointerdown', 'pointerup', 'click']) canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: rect.left + (i * 2 + 0.5) * px, clientY: rect.top + (i + 0.5) * px, pointerId: 1 }));
+    // El mar enemigo es la mitad de abajo en vertical.
+    for (const type of ['pointerdown', 'pointerup', 'click']) canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: rect.left + rect.width * (0.38 + i * 0.07), clientY: rect.top + rect.height * 0.75, pointerId: 1 }));
     await sleep(200);
     document.querySelector('.fire')?.click();
     document.title += ' s' + i + '@' + Math.round(performance.now());
-    await sleep(1800);
+    await sleep(4500);
     document.title += ' e' + i + ':' + (document.querySelector('.fire')?.textContent ?? '?');
   }
 })();

@@ -1,6 +1,7 @@
 // Cierre de la batalla: ganador, XP, rachas, rankings y texto del comentario resumen.
 import { GameError, type Ctx } from './context.ts';
 import { getBattle, scoreFor, type BattleRecord } from './battle.ts';
+import { GHOST_NAME } from './ghosts.ts';
 import { getPlayer, isSide } from './join.ts';
 import { keys } from './keys.ts';
 import { getShip } from './ships.ts';
@@ -191,7 +192,7 @@ export const finalComment = (summary: BattleSummary): string => {
   else if (summary.outcome === 'draw') verdict = "It's a draw!";
   else verdict = 'Not enough players on both sides for a battle.';
 
-  const admiral = summary.topGunners[0];
+  const admiral = summary.topGunners.find((gunner) => !GHOST_NAME.test(gunner.username));
   const admiralText =
     admiral && admiral.score > 0
       ? ` Admiral of the day: u/${admiral.username} (${admiral.score} ${

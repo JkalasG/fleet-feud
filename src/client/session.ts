@@ -5,7 +5,7 @@ import { rankName, tr } from './i18n.ts';
 import { icon, labeled, sideMark } from './icons.ts';
 import { showLeaderboard } from './leaderboard.ts';
 import { commentResult } from './share.ts';
-import { rankForXp } from '../shared/progression.ts';
+import { rankForXp, streakPercent } from '../shared/progression.ts';
 import type { GameState } from '../shared/protocol.ts';
 
 const tile = (value: string, label: string): HTMLElement =>
@@ -78,8 +78,8 @@ export const showSession = (state: GameState): void => {
       labeled(
         'zap',
         streak > 1
-          ? tr(`${streak}-day streak · come back tomorrow`, `Racha de ${streak} días · vuelve mañana`)
-          : tr('Come back tomorrow to start a streak', 'Vuelve mañana para empezar una racha')
+          ? tr(`${streak}-day streak · +${streakPercent(streak)}% XP`, `Racha de ${streak} días · +${streakPercent(streak)}% XP`)
+          : tr('Come back tomorrow for +20% XP', 'Vuelve mañana y gana +20% XP')
       )
     ),
     next,

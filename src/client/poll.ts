@@ -11,7 +11,7 @@ type PollOptions = {
   onJoin: (side: Side) => Promise<void>;
   /** Falso si no hay sesión de Reddit: se ve la encuesta, pero no se puede jugar. */
   canPlay: boolean;
-  /** Abre el modo práctica contra fantasmas. */
+  /** Abre el modo rápido contra bots. */
   onPractice: () => void;
 };
 
@@ -68,7 +68,7 @@ export const renderPoll = ({ state, onJoin, canPlay, onPractice }: PollOptions):
     }
   });
 
-  const solo = el('button', 'secondary', labeled('ghost', tr('Practice solo vs ghosts', 'Practicar solo contra fantasmas')));
+  const solo = el('button', 'fire spy', labeled('zap', tr('Quick mode: 30 vs 30, no waiting', 'Modo rápido: 30 vs 30, sin esperas')));
   solo.addEventListener('click', onPractice);
 
   return el(

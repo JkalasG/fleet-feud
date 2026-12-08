@@ -55,7 +55,9 @@ export type BoardData = {
 export type SeaEffect =
   | { kind: 'shot'; cells: (Cell & { result: 'water' | 'hit'; damage?: number; hp?: number })[] }
   | { kind: 'scan'; cells: Cell[] }
-  | { kind: 'move'; from: Cell; to: Cell };
+  | { kind: 'move'; from: Cell; to: Cell }
+  /** Disparos enemigos que caen en tu mar; `onYou` marca el que alcanza tu barco. */
+  | { kind: 'incoming'; cells: (Cell & { result: 'water' | 'hit'; damage?: number; onYou: boolean })[] };
 
 /** Un tablero suelto (lo usa el 2D, que dibuja cada mar en su propio recuadro). */
 export type SeaView = {

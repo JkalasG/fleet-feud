@@ -1,5 +1,5 @@
 // Pantalla 2: crear o editar el barco (nombre y piezas). Las piezas bloqueadas se desbloquean con rango.
-import { rankForXp } from '../shared/progression.ts';
+import { RANKS, rankForXp } from '../shared/progression.ts';
 import { checkShipName, MAX_SHIP_NAME, PIECES, type Piece, type ShipLook } from '../shared/ship.ts';
 import { el, toast } from './dom.ts';
 import { langButton, pieceName, tr } from './i18n.ts';
@@ -62,7 +62,8 @@ export const renderShipyard = ({ name, look, xp, onSave, onSkip }: ShipyardOptio
       const button = pieceButton(slot, piece, unlocked);
       button.addEventListener('click', () => {
         if (!unlocked) {
-          toast(tr(`Unlocks at Rank ${piece.level}`, `Se desbloquea en el rango ${piece.level}`));
+          const xpNeeded = RANKS[piece.level - 1]?.minXp ?? 0;
+          toast(tr(`Unlocks at Rank ${piece.level} (${xpNeeded} XP)`, `Se desbloquea en el rango ${piece.level} (${xpNeeded} XP)`), 'lock');
           return;
         }
         chosen[slot] = piece.id;

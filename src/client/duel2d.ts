@@ -38,8 +38,8 @@ export const createDuel2d = (onSelect: (board: BoardKey, cell: Cell) => void): D
       enemy.draw(duel.enemy);
       mine.draw(duel.mine);
     },
-    // Los disparos y escaneos van al mar enemigo; el movimiento, al propio.
-    play: (effect: SeaEffect) => (effect.kind === 'move' ? mine.play(effect) : enemy.play(effect)),
+    // Tus disparos y escaneos van al mar enemigo; el movimiento y el fuego enemigo, al propio.
+    play: (effect: SeaEffect) => (effect.kind === 'move' || effect.kind === 'incoming' ? mine.play(effect) : enemy.play(effect)),
     setTheme: () => undefined,
     dispose: () => {
       observer.disconnect();

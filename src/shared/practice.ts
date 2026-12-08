@@ -1,5 +1,5 @@
-// Modo práctica: tú y 4 fantasmas aliados contra 5 fantasmas enemigos, por turnos y sin esperas.
-// Mismas reglas de combate que la partida real (vida, daño de 1 a 5), pero sin recarga de disparos.
+// Modo rápido (práctica): tú y 29 fantasmas aliados contra 30 fantasmas enemigos, por turnos y sin esperas.
+// Mismas reglas de combate que la partida real (vida, daño de 1 a 5), pero sin recarga ni límites.
 // Motor puro (sin red ni DOM) para poder probarlo con Node. Nada de esto toca al servidor.
 import { damageAt, isDamage, MAX_HP } from './rules.ts';
 import { areaCells, cellKey, inBounds, MIN_SEA_SIZE, type Cell } from './sea.ts';
@@ -7,7 +7,21 @@ import { areaCells, cellKey, inBounds, MIN_SEA_SIZE, type Cell } from './sea.ts'
 /** El mismo tamaño mínimo que la partida real. */
 export const PRACTICE_SIZE = MIN_SEA_SIZE;
 /** Barcos por equipo, contando el tuyo. */
-export const TEAM_SIZE = 5;
+export const TEAM_SIZE = 30;
+/** Fantasmas de cada bando que contestan tras tu jugada: si dispararan todos, la partida duraría un suspiro. */
+export const SHOOTERS_PER_TURN = 3;
+/** Daño de cada impacto dirigido a tu barco: con 15 de vida aguantas cinco. */
+export const AIMED_DAMAGE = 3;
+
+/**
+ * ¿Apuntan a tu barco después de tu jugada número `turn`? Tras la primera, siempre; tras la tercera, solo si no te
+ * moviste; y a partir de la décima, una de cada cuatro. El resto de disparos enemigos nunca caen sobre ti.
+ */
+export const aimsAtPlayer = (turn: number, dodged: boolean): boolean => {
+  if (turn === 1) return true;
+  if (turn === 3) return !dodged;
+  return turn >= 10 && (turn - 10) % 4 === 0;
+};
 /** Zona que revela un escaneo del espía. */
 export const SCAN_SHAPE = 'cross5';
 
@@ -37,6 +51,10 @@ export type Practice = {
   /** Puntos de daño que has causado tú (no tus aliados). */
   damageDealt: number;
   turn: number;
+  /** Te han alcanzado y no te has movido desde entonces. */
+  underFire: boolean;
+  /** Te moviste después de un impacto. */
+  dodged: boolean;
 };
 
 export type Layout = { mine: Cell[]; enemy: Cell[] };
@@ -81,20 +99,26 @@ export const newLayout = (
   return { mine: pick(previous?.mine), enemy: pick(previous?.enemy) };
 };
 
-const ALLY_NAMES = ['Blue Heron', 'Salt Wind', 'Brass Gull', 'Calm Tide'];
-const ENEMY_NAMES = ['Black Kraken', 'Rusty Fang', 'Storm Crow', 'Iron Tide', 'Night Shark'];
+const ALLY_FIRST = ['Blue', 'Salt', 'Brass', 'Calm', 'Golden', 'Swift'];
+const ALLY_LAST = ['Heron', 'Wind', 'Gull', 'Tide', 'Dolphin'];
+const ENEMY_FIRST = ['Black', 'Rusty', 'Storm', 'Iron', 'Night', 'Grim'];
+const ENEMY_LAST = ['Kraken', 'Fang', 'Crow', 'Shark', 'Skull'];
+
+/** Nombre distinto para cada barco de un equipo (hasta 30: 6 y 5 no tienen divisores comunes). */
+const ghostName = (first: string[], last: string[], index: number): string =>
+  `${first[index % first.length]} ${last[index % last.length]}`;
 
 export const createPractice = (layout: Layout, playerName: string): Practice => ({
   size: PRACTICE_SIZE,
   mine: layout.mine.map((cell, index) => ({
     cell,
-    name: index === 0 ? playerName : (ALLY_NAMES[index - 1] ?? `Ally ${index}`),
+    name: index === 0 ? playerName : ghostName(ALLY_FIRST, ALLY_LAST, index - 1),
     hp: MAX_HP,
     alive: true,
   })),
   enemies: layout.enemy.map((cell, index) => ({
     cell,
-    name: ENEMY_NAMES[index] ?? `Ghost ${index + 1}`,
+    name: ghostName(ENEMY_FIRST, ENEMY_LAST, index),
     hp: MAX_HP,
     alive: true,
   })),
@@ -104,6 +128,8 @@ export const createPractice = (layout: Layout, playerName: string): Practice => 
   scanned: [],
   damageDealt: 0,
   turn: 0,
+  underFire: false,
+  dodged: false,
 });
 
 export type PracticeError =
@@ -212,6 +238,8 @@ export const playerMove = (practice: Practice, to: Cell): { from: Cell; to: Cell
   if (isShot(practice.shotsAtMine, to)) throw new PracticeRuleError('cell_shot');
   const from = me.cell;
   me.cell = to;
+  if (practice.underFire) practice.dodged = true;
+  practice.underFire = false;
   // Si te habían tocado, esa marca deja de ser cierta: la casilla vieja pasa a ser agua para los fantasmas.
   const old = practice.shotsAtMine.findIndex((shot) => sameCell(shot, from) && shot.result === 'hit');
   if (old >= 0) practice.shotsAtMine[old] = { x: from.x, y: from.y, result: 'water', by: practice.shotsAtMine[old]?.by ?? 'enemy' };
@@ -235,15 +263,17 @@ const choose = <T>(items: T[], random: () => number): T | undefined =>
 const ghostDamage = (random: () => number): number => damageAt(random());
 
 /**
- * Turno de los fantasmas: cada aliado vivo dispara al mar enemigo (primero los barcos tocados y los descubiertos)
- * y, si la partida sigue, cada enemigo vivo dispara a tu mar (primero a tus barcos tocados). Devuelve los
- * disparos que ocurrieron.
+ * Turno de los fantasmas: hasta SHOOTERS_PER_TURN aliados vivos disparan al mar enemigo (primero los barcos tocados
+ * y los descubiertos) y, si la partida sigue, otros tantos enemigos disparan a tu mar (primero a tus barcos
+ * tocados). Devuelve los disparos que ocurrieron.
  */
 export const ghostTurn = (practice: Practice, random: () => number): PracticeShot[] => {
   practice.turn += 1;
   const made: PracticeShot[] = [];
 
-  for (const ally of practice.mine.slice(1)) {
+  const afloat = (fleet: GhostShip[]): GhostShip[] => fleet.filter((ship) => ship.alive).slice(0, SHOOTERS_PER_TURN);
+
+  for (const ally of afloat(practice.mine.slice(1))) {
     if (!ally.alive || outcomeOf(practice)) continue;
     const known = [
       ...wounded(practice.shotsAtEnemy),
@@ -254,10 +284,20 @@ export const ghostTurn = (practice: Practice, random: () => number): PracticeSho
     if (cell) made.push(fire(practice.shotsAtEnemy, practice.enemies, cell, 'ally', ghostDamage(random)));
   }
 
-  for (const enemy of practice.enemies) {
+  const me = practice.mine[0];
+  const notMe = (cell: Cell): boolean => !me || !sameCell(me.cell, cell);
+  let aim = me?.alive === true && aimsAtPlayer(practice.turn, practice.dodged);
+
+  for (const enemy of afloat(practice.enemies)) {
     if (!enemy.alive || outcomeOf(practice)) continue;
-    const hunted = wounded(practice.shotsAtMine);
-    const cell = choose(hunted.length > 0 ? hunted : openCells(practice.shotsAtMine, practice.size), random);
+    if (aim && me) {
+      aim = false;
+      practice.underFire = true;
+      made.push(fire(practice.shotsAtMine, practice.mine, me.cell, 'enemy', AIMED_DAMAGE));
+      continue;
+    }
+    const hunted = wounded(practice.shotsAtMine).filter(notMe);
+    const cell = choose(hunted.length > 0 ? hunted : openCells(practice.shotsAtMine, practice.size).filter(notMe), random);
     if (cell) made.push(fire(practice.shotsAtMine, practice.mine, cell, 'enemy', ghostDamage(random)));
   }
   return made;

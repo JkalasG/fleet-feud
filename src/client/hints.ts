@@ -39,7 +39,38 @@ const RULES = (): string[] => [
   tr('At 0 HP you are sunk and become a spy: once an hour you reveal enemy ships.', 'Con 0 de vida te hunden y te conviertes en espía: una vez por hora revelas barcos enemigos.'),
   tr('Spotted? Move your ship (once a day). Your damage stays, but the enemy loses track of you.', '¿Localizado? Mueve tu barco (una vez al día). Conservas el daño, pero el enemigo te pierde de vista.'),
   tr('Highest % of the enemy fleet sunk wins at midnight UTC.', 'Gana quien hunda más % de la flota enemiga a medianoche UTC.'),
+  tr(
+    'XP arrives when the battle ends and unlocks colors and maps. Each day in a row adds +20% XP, up to double.',
+    'La XP llega al terminar la batalla y desbloquea colores y mapas. Cada día seguido suma +20% de XP, hasta el doble.'
+  ),
 ];
+
+/** Tarjeta de entrada al modo rápido: qué cambia y cómo pasar a jugar con las reglas reales. */
+export const showQuickIntro = (onNormal: () => void): void => {
+  const start = el('button', 'fire spy', tr('Start quick battle', 'Empezar batalla rápida'));
+  const normal = el('button', 'secondary', tr('Play as a normal player', 'Entrar como jugador normal'));
+  const card = el(
+    'div',
+    'modal-card',
+    el('h3', '', tr('Quick mode: 30 vs 30', 'Modo rápido: 30 contra 30')),
+    el(
+      'ol',
+      'rules',
+      el('li', '', tr('Tap an enemy square, then FIRE. The thermometer sets your damage (1 to 5).', 'Toca una casilla enemiga y pulsa DISPARAR. El termómetro marca tu daño (de 1 a 5).')),
+      el('li', '', tr('Unlimited shots, scans and moves. No waiting.', 'Disparos, escaneos y movimientos ilimitados. Sin esperas.')),
+      el('li', '', tr('All other ships are bots. Nothing here counts for XP or the daily battle.', 'Los demás barcos son bots. Nada de esto cuenta para la XP ni para la batalla del día.'))
+    ),
+    start,
+    normal
+  );
+  const overlay = el('div', 'modal', card);
+  start.addEventListener('click', () => overlay.remove());
+  normal.addEventListener('click', () => {
+    overlay.remove();
+    onNormal();
+  });
+  document.body.append(overlay);
+};
 
 export const showRules = (): void => {
   const close = el('button', '', tr('Got it', 'Entendido'));

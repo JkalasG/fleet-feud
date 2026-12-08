@@ -1,7 +1,8 @@
 // Controlador de la pantalla expandida: pide el estado y decide qué pantalla mostrar.
 import { ClientError, errorText, getState, join, saveShip } from './api.ts';
-import { context } from '@devvit/web/client';
+import { context, navigateTo } from '@devvit/web/client';
 import { el, toast } from './dom.ts';
+import { showQuickIntro } from './hints.ts';
 import { onLangChange, tr } from './i18n.ts';
 import { icon } from './icons.ts';
 import { createPlay, type Play } from './play.ts';
@@ -99,7 +100,7 @@ const mountPractice = (): void => {
     onEdit: openShipyard,
     onRefresh: async () => undefined,
     api: current.api,
-    practice: { session: current, onRestart: beginPractice, onExit: exitPractice },
+    practice: { session: current, onRestart: beginPractice, onNormal: playNormal },
   });
   show(play.element);
 };
@@ -108,6 +109,21 @@ function beginPractice(): void {
   closeOverlay();
   session = startPractice(state?.ship ?? null);
   mountPractice();
+}
+
+/** Entrar al modo rápido desde la batalla real: primero se explica qué cambia. */
+function openQuickMode(): void {
+  beginPractice();
+  showQuickIntro(playNormal);
+}
+
+/** Jugador normal: la batalla de este post o, si ya cerró, el post de la batalla de hoy. */
+function playNormal(): void {
+  if (state?.battle.status === 'closed' && state.todayPostId) {
+    navigateTo(`https://www.reddit.com/comments/${state.todayPostId.replace('t3_', '')}`);
+    return;
+  }
+  exitPractice();
 }
 
 function exitPractice(): void {
@@ -137,7 +153,7 @@ function apply(next: GameState | null): void {
         },
         onEdit: openShipyard,
         onRefresh: refresh,
-        onPractice: beginPractice,
+        onPractice: openQuickMode,
       });
       show(play.element);
     }
@@ -145,7 +161,7 @@ function apply(next: GameState | null): void {
   }
   play?.dispose();
   play = null;
-  show(renderPoll({ state: next, onJoin, canPlay: Boolean(context.userId), onPractice: beginPractice }));
+  show(renderPoll({ state: next, onJoin, canPlay: Boolean(context.userId), onPractice: openQuickMode }));
 }
 
 // Con la red caída se reintenta con espera creciente (1, 2, 4… hasta 30 s). Pedir el estado no cambia nada.

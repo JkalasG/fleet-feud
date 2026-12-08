@@ -1,12 +1,15 @@
 // Pantalla 5: tarjeta de resultados del día (definitiva si la batalla cerró, provisional si no).
 import type { GameState } from '../shared/protocol.ts';
-import { RANKS, rankForXp } from '../shared/progression.ts';
+import { RANKS, rankForXp, streakPercent } from '../shared/progression.ts';
 import { piecesUnlockedAt } from '../shared/ship.ts';
 import { captainHeader } from './captain.ts';
 import { el, formatClock } from './dom.ts';
 import { rankName, tr, unlockedName } from './i18n.ts';
 import { labeled, sideMark } from './icons.ts';
 import { showLeaderboard } from './leaderboard.ts';
+import { mapName } from './mapPicker.ts';
+import { MAP_LEVEL } from './maps.ts';
+import { SCENE_THEMES } from './seaView.ts';
 import { commentResult } from './share.ts';
 
 const nextBattleText = (state: GameState, offset: number): string => {
@@ -68,7 +71,7 @@ export const showResults = (state: GameState): void => {
       stat(labeled('flame', tr('Ships sunk', 'Barcos hundidos')), String(sinks)),
       stat(labeled('scan-eye', tr('Spy sinkings', 'Hundidos por espionaje')), String(scans)),
       stat(labeled('circle-check', tr('Survived', 'Sobrevivió')), survived ? tr('Yes', 'Sí') : tr('No', 'No')),
-      stat(labeled('zap', tr('Streak', 'Racha')), tr(`${streak} ${streak === 1 ? 'day' : 'days'}`, `${streak} ${streak === 1 ? 'día' : 'días'}`)),
+      stat(labeled('zap', tr('Streak', 'Racha')), tr(`${streak} ${streak === 1 ? 'day' : 'days'} · +${streakPercent(streak)}% XP`, `${streak} ${streak === 1 ? 'día' : 'días'} · +${streakPercent(streak)}% XP`)),
       el(
         'div',
         'xp',
@@ -79,7 +82,10 @@ export const showResults = (state: GameState): void => {
     );
 
     if (result?.leveledUp) {
-      const unlocked = piecesUnlockedAt(result.level).map((piece) => unlockedName(piece.label));
+      const unlocked = [
+        ...piecesUnlockedAt(result.level).map((piece) => unlockedName(piece.label)),
+        ...SCENE_THEMES.filter((theme) => MAP_LEVEL[theme] === result.level).map(mapName),
+      ];
       card.append(
         el(
           'p',

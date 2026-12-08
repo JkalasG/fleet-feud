@@ -12,7 +12,7 @@ export type ShipLook = {
 /** Piezas del conjunto básico (nivel 1). Las demás se desbloquean con XP. */
 export const BASIC_PIECES = {
   hull: ['sloop'],
-  color: ['red', 'blue', 'green', 'yellow', 'purple', 'orange'],
+  color: ['blue', 'red'],
   sail: ['square'],
   flag: ['plain'],
 } as const;
@@ -92,13 +92,13 @@ export const PIECES: Record<keyof ShipLook, readonly Piece[]> = {
     { id: 'frigate', label: 'Frigate', level: 4 },
   ],
   color: [
-    { id: 'red', label: 'Red', level: 1 },
     { id: 'blue', label: 'Blue', level: 1 },
-    { id: 'green', label: 'Green', level: 1 },
-    { id: 'yellow', label: 'Yellow', level: 1 },
-    { id: 'purple', label: 'Purple', level: 1 },
-    { id: 'orange', label: 'Orange', level: 1 },
+    { id: 'red', label: 'Red', level: 1 },
+    { id: 'green', label: 'Green', level: 2 },
+    { id: 'yellow', label: 'Yellow', level: 3 },
     { id: 'teal', label: 'Teal', level: 3 },
+    { id: 'purple', label: 'Purple', level: 4 },
+    { id: 'orange', label: 'Orange', level: 5 },
     { id: 'gold', label: 'Gold', level: 6 },
   ],
   sail: [

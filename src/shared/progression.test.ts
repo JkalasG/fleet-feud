@@ -4,26 +4,26 @@ import {
   nextStreak,
   previousDay,
   rankForXp,
-  streakBonus,
+  streakPercent,
   xpForDay,
 } from './progression.ts';
 
 test('rangos por XP acumulada', () => {
   assert.equal(rankForXp(0).name, 'Deckhand');
-  assert.equal(rankForXp(99).name, 'Deckhand');
-  assert.equal(rankForXp(100).name, 'Sailor');
+  assert.equal(rankForXp(49).name, 'Deckhand');
+  assert.equal(rankForXp(50).name, 'Sailor');
   assert.equal(rankForXp(599).name, 'Boatswain');
   assert.equal(rankForXp(600).name, 'Captain');
   assert.equal(rankForXp(1000).level, 5);
   assert.equal(rankForXp(99999).name, 'Admiral');
 });
 
-test('bonus de racha: sin bonus el primer día y tope de 35', () => {
-  assert.equal(streakBonus(0), 0);
-  assert.equal(streakBonus(1), 0);
-  assert.equal(streakBonus(2), 5);
-  assert.equal(streakBonus(8), 35);
-  assert.equal(streakBonus(30), 35);
+test('racha: nada el primer día, +20 % por día seguido y como mucho el doble', () => {
+  assert.equal(streakPercent(0), 0);
+  assert.equal(streakPercent(1), 0);
+  assert.equal(streakPercent(2), 20);
+  assert.equal(streakPercent(6), 100);
+  assert.equal(streakPercent(30), 100);
 });
 
 test('XP de un día completo', () => {
@@ -34,8 +34,8 @@ test('XP de un día completo', () => {
     won: true,
     streakDays: 3,
   });
-  // 10 + 2*50 + 25 + 30 + 20 + racha(3)=10
-  assert.equal(xp, 195);
+  // (10 + 2*50 + 25 + 30 + 20) con +40 % por la racha de 3 días
+  assert.equal(xp, 259);
 });
 
 test('participar sin hacer nada da 10 XP', () => {

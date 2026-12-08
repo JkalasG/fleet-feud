@@ -270,3 +270,12 @@ test('mi mar muestra a mis aliados pero nunca a los enemigos', async () => {
   assert.ok(!allies.some((a) => a.x === enemy.x && a.y === enemy.y));
   assert.ok(!JSON.stringify(state).includes('"u_b1"'));
 });
+
+test('desde una batalla cerrada se puede saltar al post de la batalla abierta', async () => {
+  const ctx = await start();
+  assert.equal((await stateOf(ctx, null)).todayPostId, undefined);
+  await finalizeBattle(ctx, DAY);
+  assert.equal((await stateOf(ctx, null)).todayPostId, undefined);
+  await createBattle(ctx, { day: '2026-12-03', poll: POLLS[1]!, postId: 't3_y' });
+  assert.equal((await stateOf(ctx, null)).todayPostId, 't3_y');
+});

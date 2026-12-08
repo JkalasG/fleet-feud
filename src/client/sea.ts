@@ -4,8 +4,6 @@ import type { Cell } from '../shared/sea.ts';
 import { el } from './dom.ts';
 import { createDuel2d } from './duel2d.ts';
 import {
-  DEFAULT_THEME,
-  SCENE_THEMES,
   type BoardKey,
   type Duel,
   type DuelView,
@@ -20,12 +18,11 @@ export type Sea = DuelView & {
   setMode: (mode: SeaMode) => Promise<void>;
   /** Avisa de cambios de modo (por ejemplo, cuando la calidad automática pasa a 2D). */
   onModeChange: (listener: (mode: SeaMode) => void) => void;
-  /** Diseño de mapa elegido por el jugador (se recuerda entre partidas). */
+  /** Mapa de fondo que se está mostrando. */
   theme: () => SceneTheme;
 };
 
 const STORAGE_KEY = 'fleet-feud:mode';
-const THEME_KEY = 'fleet-feud:map';
 
 const hasWebGL = (): boolean => {
   try {
@@ -46,23 +43,6 @@ const savedMode = (): SeaMode => {
   }
 };
 
-const savedTheme = (): SceneTheme => {
-  try {
-    const value = localStorage.getItem(THEME_KEY);
-    return SCENE_THEMES.find((theme) => theme === value) ?? DEFAULT_THEME;
-  } catch {
-    return DEFAULT_THEME;
-  }
-};
-
-const rememberTheme = (theme: SceneTheme): void => {
-  try {
-    localStorage.setItem(THEME_KEY, theme);
-  } catch {
-    // Sin almacenamiento disponible: la elección solo dura la sesión.
-  }
-};
-
 const remember = (mode: SeaMode): void => {
   try {
     localStorage.setItem(STORAGE_KEY, mode);
@@ -71,11 +51,11 @@ const remember = (mode: SeaMode): void => {
   }
 };
 
-export const createSea = (onSelect: (board: BoardKey, cell: Cell) => void): Sea => {
+export const createSea = (onSelect: (board: BoardKey, cell: Cell) => void, initialTheme: SceneTheme): Sea => {
   const host = el('div', 'sea-host');
   let current: DuelView | null = null;
   let mode: SeaMode = '2d';
-  let theme = savedTheme();
+  let theme = initialTheme;
   let last: Duel | null = null;
   let listener: (mode: SeaMode) => void = () => undefined;
   let generation = 0;
@@ -137,7 +117,6 @@ export const createSea = (onSelect: (board: BoardKey, cell: Cell) => void): Sea 
     theme: () => theme,
     setTheme: (next) => {
       theme = next;
-      rememberTheme(next);
       current?.setTheme(next);
     },
     setMode: async (next) => {

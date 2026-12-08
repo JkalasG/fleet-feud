@@ -81,7 +81,7 @@ test('la racha suma si jugó ayer y se refleja en la XP', async () => {
 
   const result = await getPlayerResult(ctx, DAY, 'a2');
   assert.equal(result?.streak, 4);
-  assert.equal(result?.xp, 10 + 30 + 20 + 15); // racha 4 → +15
+  assert.equal(result?.xp, 96); // (10 + 30 + 20) con +60 % por la racha de 4 días
   assert.equal((await getShip(ctx, 'a2'))?.lastDay, DAY);
 });
 
@@ -94,15 +94,17 @@ test('la racha se reinicia si faltó algún día', async () => {
 
 test('subir de nivel se avisa en el resultado', async () => {
   const ctx = await scenario();
-  await ctx.store.hSet(keys.ship('a2'), { xp: '95' });
+  await ctx.store.hSet(keys.ship('a2'), { xp: '45' });
   await finalizeBattle(ctx, DAY);
 
   const result = await getPlayerResult(ctx, DAY, 'a2');
-  assert.equal(result?.totalXp, 155);
+  assert.equal(result?.totalXp, 105);
   assert.equal(result?.level, 2);
   assert.equal(result?.rank, 'Sailor');
   assert.equal(result?.leveledUp, true);
-  assert.equal((await getPlayerResult(ctx, DAY, 'a3'))?.leveledUp, false);
+  // Un jugador nuevo asciende ya en su primera victoria; el hundido y perdedor (10 XP) todavía no.
+  assert.equal((await getPlayerResult(ctx, DAY, 'a3'))?.leveledUp, true);
+  assert.equal((await getPlayerResult(ctx, DAY, 'b1'))?.leveledUp, false);
 });
 
 test('los supervivientes son del bando ganador con el barco a flote', async () => {
@@ -150,4 +152,15 @@ test('comentario final en empate y sin batalla', async () => {
   const none = await buildSummary(ctx, { ...battle, winner: 'none' });
   assert.match(finalComment(none), /Not enough players/);
   assert.doesNotMatch(finalComment(none), /Admiral/);
+});
+
+test('el comentario final no menciona a los barcos bot', async () => {
+  const ctx = await scenario();
+  const summary = await finalizeBattle(ctx, DAY);
+  const bot = { userId: 'ghost_A0', username: 'Kraken_A0', score: 3 };
+  const person = { userId: 't2_x', username: 'real_captain', score: 1 };
+  const text = finalComment({ ...summary, topGunners: [bot, person] });
+  assert.ok(text.includes('u/real_captain'));
+  assert.ok(!text.includes('Kraken_A0'));
+  assert.ok(!finalComment({ ...summary, topGunners: [bot] }).includes('u/'));
 });

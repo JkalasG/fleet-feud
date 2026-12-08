@@ -323,6 +323,26 @@ export const createBoard = (onSelect: (cell: Cell) => void, minCell = MIN_CELL):
       }
       return;
     }
+    if (effect.kind === 'incoming') {
+      // Todas a la vez, cayendo desde arriba: primero el vuelo y después los impactos.
+      await animate(800, (t) => {
+        effect.cells.forEach((cell, index) => {
+          const target = center(cell);
+          const startX = ((index + 1) / (effect.cells.length + 1)) * px * (current?.size ?? 0);
+          const x = startX + (target.x - startX) * t;
+          const y = -px + (target.y + px) * t - Math.sin(t * Math.PI) * px * 1.5;
+          circle(x, y, px * 0.4, 'rgba(255, 77, 109, 0.4)');
+          circle(x, y, px * 0.2, COLORS.alert);
+        });
+      });
+      await animate(700, (t) => {
+        for (const cell of effect.cells) {
+          if (cell.result === 'hit') blast(cell, 0.4 + t * (cell.onYou ? 2 : 1.2));
+          else ripple(cell, t);
+        }
+      });
+      return;
+    }
     if (effect.kind === 'scan') {
       await animate(900, (t) => {
         for (const cell of effect.cells) {

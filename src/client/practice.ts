@@ -19,6 +19,7 @@ import {
 import type {
   CellRequest,
   GameState,
+  IncomingShot,
   MoveResponse,
   ShipView,
   ShootRequest,
@@ -99,7 +100,7 @@ const toState = (practice: Practice, ship: ShipView | null): GameState => {
     now,
     battle: {
       day: 'practice',
-      question: tr('Practice battle', 'Batalla de práctica'),
+      question: tr('Quick battle', 'Batalla rápida'),
       optionA: tr('Your fleet', 'Tu flota'),
       optionB: tr('Ghost fleet', 'Flota fantasma'),
       emojiA: '⚓',
@@ -125,12 +126,12 @@ const toState = (practice: Practice, ship: ShipView | null): GameState => {
       nextActionAt: now,
       hp: mine.alive ? mine.hp : 0,
       maxHp: MAX_HP,
-      // En la práctica no hay recarga: siempre puedes disparar, y los fantasmas contestan después.
+      // En el modo rápido no hay recarga: siempre puedes disparar, y los fantasmas contestan después.
       shots: MAX_SHOTS,
       maxShots: MAX_SHOTS,
       damageDealt: practice.damageDealt,
       canMove: mine.alive && open,
-      spottedAt: null,
+      spottedAt: practice.underFire && mine.alive ? now : null,
       sinks: practice.shotsAtEnemy.filter((shot) => shot.by === 'you' && shot.hp === 0).length,
       spySinks: 0,
       shotShape: 'single',
@@ -185,15 +186,32 @@ export const startPractice = (ship: ShipView | null): PracticeSession => {
 
   const state = (): GameState => toState(practice, ship);
 
+  /** Turno de los bots; devuelve lo que cayó en tu mar. */
+  const answer = (): IncomingShot[] => {
+    if (outcomeOf(practice)) return [];
+    const cell = practice.mine[0]?.cell;
+    return ghostTurn(practice, Math.random)
+      .filter((shot) => shot.by === 'enemy')
+      .map((shot) => ({
+        x: shot.x,
+        y: shot.y,
+        result: shot.result,
+        onYou: shot.x === cell?.x && shot.y === cell.y,
+        ...(shot.damage !== undefined ? { damage: shot.damage } : {}),
+        ...(shot.hp !== undefined ? { hp: shot.hp } : {}),
+      }));
+  };
+
   return {
     state,
     api: {
       shoot: async ({ damage, ...cell }) => {
         try {
           const shot = playerShoot(practice, cell, damage);
-          if (!outcomeOf(practice)) ghostTurn(practice, Math.random);
+          const incoming = answer();
           return {
             type: 'shoot',
+            incoming,
             cells: [
               {
                 x: shot.x,
@@ -219,9 +237,10 @@ export const startPractice = (ship: ShipView | null): PracticeSession => {
       spy: async (cell) => {
         try {
           const { area, found } = playerScan(practice, cell);
-          if (!outcomeOf(practice)) ghostTurn(practice, Math.random);
+          const incoming = answer();
           return {
             type: 'spy',
+            incoming,
             scanned: area.length,
             spotted: found.map((spot) => ({
               username: 'Ghost',

@@ -194,6 +194,14 @@ const meView = async (
   };
 };
 
+/** Post de la batalla abierta, para saltar a ella desde el post de un día anterior. */
+const openPostId = async (ctx: Ctx, day: string): Promise<string | null> => {
+  const current = await ctx.store.get(keys.currentDay);
+  if (!current || current === day) return null;
+  const today = await getBattle(ctx, current);
+  return today?.status === 'open' && today.postId ? today.postId : null;
+};
+
 export const getGameState = async (
   ctx: Ctx,
   input: { day: string; userId: string | null }
@@ -203,9 +211,11 @@ export const getGameState = async (
   if (!battle) return null;
 
   const player = userId ? await getPlayer(ctx, day, userId) : null;
+  const todayPostId = battle.status === 'closed' ? await openPostId(ctx, day) : null;
   const base = {
     now: ctx.now(),
     battle: battleView(battle),
+    ...(todayPostId ? { todayPostId } : {}),
   };
 
   if (!player || !userId) {

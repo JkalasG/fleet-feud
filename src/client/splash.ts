@@ -4,6 +4,7 @@ import { getState } from './api.ts';
 import { el } from './dom.ts';
 import { tr } from './i18n.ts';
 import { labeled, sideMark } from './icons.ts';
+import { posterArt } from './poster.ts';
 import type { GameState } from '../shared/protocol.ts';
 
 const root = document.getElementById('root');
@@ -40,19 +41,22 @@ const render = (state: GameState): void => {
         ? labeled('crosshair', tr('Ready to fire!', '¡Listo para disparar!'))
         : labeled('scan-eye', tr('Ready to scan!', '¡Listo para escanear!'))
       : labeled('timer', tr('Next ' + (me.alive ? 'shot' : 'scan') + ' in ' + minutes + ' min', 'Próximo ' + (me.alive ? 'disparo' : 'escaneo') + ' en ' + minutes + ' min'));
+  } else {
+    note = labeled('zap', tr('Quick mode inside: no waiting', 'Dentro hay modo rápido: sin esperas'));
   }
 
   const button = el(
     'button',
     '',
     closed
-      ? tr('See the result', 'Ver el resultado')
+      ? tr('Result & quick mode', 'Resultado y modo rápido')
       : labeled('anchor', me ? tr('BACK TO BATTLE', 'VOLVER A LA BATALLA') : tr('PICK A SIDE', 'ELIGE UN BANDO'))
   );
   button.addEventListener('click', (event) => requestExpandedMode(event, 'game'));
 
   root.replaceChildren(
     el('h1', 'brand', labeled('anchor', 'FLEET FEUD')),
+    posterArt(battle),
     el('p', 'question', battle.question),
     el(
       'div',

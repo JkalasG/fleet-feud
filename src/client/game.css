@@ -1387,6 +1387,11 @@ body {
   transition: transform 1.2s ease-out;
 }
 
+/* La regla global pinta cada elemento de claro: sobre amarillo hay que heredar el oscuro. */
+.promoted * {
+  color: inherit;
+}
+
 .promoted {
   padding: 8px;
   border-radius: 10px;
@@ -2115,4 +2120,9 @@ body {
   .scene-wrap .board-tag {
     display: none;
   }
+}
+
+/* Mapa todavía bloqueado: se ve, pero apagado y con lo que falta para abrirlo. */
+.map-option.locked {
+  opacity: 0.55;
 }

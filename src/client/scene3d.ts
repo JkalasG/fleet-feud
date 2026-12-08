@@ -1245,12 +1245,70 @@ export const createScene = ({ onSelect, onLost, theme: initialTheme }: SceneOpti
     redraw();
   };
 
-  // ---- Efectos: disparo, escaneo y movimiento ----
+  /** Fuego enemigo: las balas salen del mar contrario, una tras otra, y caen en el tuyo. */
+  const incomingFire = (cells: Extract<SeaEffect, { kind: 'incoming' }>['cells'], begin: number): Promise<void> => {
+    const { x, z, size } = enemy.slot;
+    const origins = cells.map((_, index) => new Vector3(x + (size * (index + 1)) / (cells.length + 1), 0.8, z + size / 2));
+    const stagger = 260;
+    const flight = 900;
+    const lastLanding = flight + stagger * Math.max(0, cells.length - 1);
+    const landed = new Set<number>();
+    const point = new Vector3();
+    const end = new Vector3();
+    return new Promise((resolve) => {
+      anims.push({
+        update: (now) => {
+          const elapsed = now - begin;
+          cells.forEach((cell, index) => {
+            const origin = origins[index];
+            if (!origin || index >= MAX_SHELLS) return;
+            const t = (elapsed - index * stagger) / flight;
+            end.copy(mine.world(cell)).setY(0.12);
+            dummy.rotation.set(0, 0, 0);
+            if (t >= 0 && t < 1) {
+              arcPoint(origin, end, arcApex(origin, end), t, point);
+              dummy.position.copy(point);
+              dummy.scale.setScalar(1.2);
+              dropTrail(point);
+            } else {
+              dummy.position.set(0, -10, 0);
+              dummy.scale.setScalar(0.0001);
+              if (t >= 1 && !landed.has(index)) {
+                landed.add(index);
+                const water = cell.result !== 'hit';
+                particleMaterial.color.set(water ? 0xe9f7f2 : 0xff6b57);
+                burst(mine.world(cell), cell.onYou ? 60 : water ? 26 : 40, water ? 4.2 : 5.5);
+                impact = { at: mine.world(cell), start: now, hit: !water };
+                shockMaterial.color.set(water ? 0xe9f7f2 : 0xff6b57);
+                if (cell.onYou) {
+                  showCallout(mine.world(cell), `${tr('Your ship is hit!', '¡Le dieron a tu barco!')} −${cell.damage ?? 0} HP`, 'hit');
+                } else if (index === 0) {
+                  showCallout(mine.world(cell), tr('Enemy fire!', '¡Fuego enemigo!'), water ? 'water' : 'hit');
+                }
+              }
+            }
+            dummy.updateMatrix();
+            shells.setMatrixAt(index, dummy.matrix);
+          });
+          shells.count = Math.min(cells.length, MAX_SHELLS);
+          shells.instanceMatrix.needsUpdate = true;
+          if (elapsed < lastLanding + 600) return true;
+          shells.count = 0;
+          resolve();
+          return false;
+        },
+      });
+      requestLoop();
+    });
+  };
+
+  // ---- Efectos: disparo, escaneo, movimiento y fuego enemigo ----
   const play = (effect: SeaEffect): Promise<void> => {
     if (disposed) return Promise.resolve();
     const begin = performance.now();
     if (effect.kind === 'move') return mine.glideShip(effect.from, effect.to, begin);
     if (effect.kind === 'scan') return enemy.scanWave(effect.cells, begin);
+    if (effect.kind === 'incoming') return incomingFire(effect.cells, begin);
 
     const cells = effect.cells;
     // El disparo sale de tu barco (en el tablero aliado) y cruza el mapa hasta el enemigo.

@@ -1,0 +1,137 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Fleet Feud: 100 temas</title><style>
+  body{margin:0;padding:16px;background:#06171f;color:#e9f7f2;font-family:system-ui,sans-serif}
+  h1{font-size:22px}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
+  figure{margin:0;padding:10px;background:#0d3140;border-radius:14px}
+  .poster{display:block;width:100%;border-radius:10px}
+  figcaption{margin-top:8px;line-height:1.35}
+  small{display:block;color:#8fb4b4}</style>
+  <h1>Fleet Feud: 100 temas</h1><p>Anota los números que quieras quitar.</p><div id="grid"></div><script>
+  // Ilustración de la portada: dos barcos frente a frente con el emoji de su bando en la vela. El cielo, el sol o
+// la luna, las nubes y las olas salen de la pregunta, así cada post tiene su propia imagen sin archivos externos.
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+                                                                               
+
+                                                                                                   
+
+const SKIES                           = [
+  { top: '#2b5c9e', bottom: '#ffb36b', orb: '#ffe08a', sea: '#0f4c63', wave: '#2bb3a3', night: false },
+  { top: '#1b1440', bottom: '#6b3fa0', orb: '#f4f1ff', sea: '#17224d', wave: '#5a6fd0', night: true },
+  { top: '#3aa7e0', bottom: '#c9f0ff', orb: '#fff3a8', sea: '#0b6a8a', wave: '#4fe0cc', night: false },
+  { top: '#5b1f4a', bottom: '#ff7a59', orb: '#ffd23f', sea: '#3a1c3f', wave: '#ff9a76', night: false },
+  { top: '#04121f', bottom: '#12586a', orb: '#dff6ff', sea: '#082a38', wave: '#2bb3a3', night: true },
+  { top: '#7a2016', bottom: '#f2a03d', orb: '#fff0c2', sea: '#4a1a12', wave: '#ff6b35', night: false },
+  { top: '#0f5e4f', bottom: '#bdf2c9', orb: '#fffbe0', sea: '#0a4a44', wave: '#7ee8b0', night: false },
+  { top: '#33415c', bottom: '#a9bcd0', orb: '#f1f5f9', sea: '#25344d', wave: '#8fb4d4', night: false },
+];
+
+/** Números repetibles a partir de un texto (FNV-1a y un generador congruencial). */
+const seeded = (text        )                 => {
+  let state = 2166136261;
+  for (const char of text) state = Math.imul(state ^ (char.codePointAt(0) ?? 0), 16777619) >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+};
+
+const shape =                                       (
+  tag   ,
+  attributes                                 ,
+  ...children                   
+)                          => {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  node.append(...children);
+  return node;
+};
+
+const waves = (y        , offset        , color        , opacity        )                 => {
+  let path = `M ${-60 + offset} ${y}`;
+  for (let i = 0; i < 12; i += 1) path += ' q 15 -9 30 0 t 30 0';
+  return shape('path', { d: `${path} V 200 H -60 Z`, fill: color, opacity });
+};
+
+/** Barco centrado en x=0, con la proa hacia la derecha. */
+const ship = (emoji        , flag        , x        , facing        )              =>
+  shape(
+    'g',
+    { transform: `translate(${x} 0)` },
+    shape(
+      'g',
+      { transform: `scale(${facing} 1)` },
+      shape('rect', { x: -2.5, y: 24, width: 5, height: 118, rx: 2, fill: '#4a2f1d' }),
+      shape('path', { d: 'M 2 24 L 30 31 L 2 39 Z', fill: flag }),
+      shape('path', { d: 'M -46 44 Q 0 36 46 44 Q 58 78 46 112 Q 0 122 -46 112 Q -34 78 -46 44 Z', fill: '#f7f1e3' }),
+      shape('path', { d: 'M -46 112 Q 0 122 46 112', fill: 'none', stroke: flag, 'stroke-width': 6 }),
+      shape('path', { d: 'M -64 132 H 76 L 52 164 H -48 Z', fill: '#7a4a28' }),
+      shape('path', { d: 'M -62 139 H 71', stroke: flag, 'stroke-width': 6 })
+    ),
+    // El emoji va fuera del grupo reflejado para que no salga al revés.
+    shape('text', { x: 0, y: 80, 'font-size': 46, 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#06171f' }, emoji)
+  );
+
+const posterArt = ({ question, emojiA, emojiB }             )                => {
+  const random = seeded(question);
+  const skyIndex = Math.floor(random() * SKIES.length);
+  const sky = SKIES[skyIndex] ?? SKIES[0];
+  const gradient = `poster-sky-${skyIndex}`;
+
+  const decor               = [];
+  if (sky.night) {
+    for (let i = 0; i < 28; i += 1) {
+      decor.push(shape('circle', { cx: random() * 420, cy: random() * 110, r: 0.6 + random() * 1.4, fill: '#ffffff', opacity: 0.4 + random() * 0.6 }));
+    }
+  } else {
+    for (let i = 0; i < 3; i += 1) {
+      const cx = 30 + i * 140 + random() * 70;
+      const cy = 18 + random() * 38;
+      const cloud = shape('g', { fill: '#ffffff', opacity: 0.55 });
+      cloud.append(
+        shape('ellipse', { cx, cy, rx: 30, ry: 10 }),
+        shape('ellipse', { cx: cx - 10, cy: cy - 7, rx: 14, ry: 10 }),
+        shape('ellipse', { cx: cx + 9, cy: cy - 6, rx: 12, ry: 9 })
+      );
+      decor.push(cloud);
+    }
+  }
+
+  return shape(
+    'svg',
+    { viewBox: '0 0 420 190', class: 'poster', 'aria-hidden': 'true', focusable: 'false' },
+    shape(
+      'defs',
+      {},
+      shape(
+        'linearGradient',
+        { id: gradient, x1: 0, y1: 0, x2: 0, y2: 1 },
+        shape('stop', { offset: '0%', 'stop-color': sky.top }),
+        shape('stop', { offset: '80%', 'stop-color': sky.bottom })
+      )
+    ),
+    shape('rect', { x: 0, y: 0, width: 420, height: 190, fill: `url(#${gradient})` }),
+    shape('circle', { cx: 160 + random() * 100, cy: 30 + random() * 26, r: 17 + random() * 9, fill: sky.orb }),
+    ...decor,
+    waves(146, random() * 60, sky.wave, 0.55),
+    ship(emojiA, '#ff6b57', 92, 1),
+    ship(emojiB, '#5cc8ff', 328, -1),
+    waves(161, random() * 60, sky.sea, 1),
+    waves(176, random() * 60, sky.wave, 0.35),
+    shape('circle', { cx: 210, cy: 102, r: 25, fill: '#ffd23f', stroke: '#06171f', 'stroke-width': 3 }),
+    shape('text', { x: 210, y: 103, 'font-size': 22, 'font-weight': 900, 'font-style': 'italic', 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: '#06171f' }, 'VS')
+  );
+};
+
+  for (const item of [{"id":"pineapple","question":"Pineapple on pizza?","optionA":"Pineapple","optionB":"No Pineapple","emojiA":"🍍","emojiB":"🚫","n":1,"es":"¿Piña en la pizza?"},{"id":"cats-dogs","question":"Cats or dogs?","optionA":"Cats","optionB":"Dogs","emojiA":"🐱","emojiB":"🐶","n":2,"es":"¿Gatos o perros?"},{"id":"cereal-soup","question":"Is cereal a soup?","optionA":"Soup","optionB":"Not Soup","emojiA":"🥣","emojiB":"🥄","n":3,"es":"¿El cereal es una sopa?"},{"id":"hotdog-sandwich","question":"Is a hot dog a sandwich?","optionA":"Sandwich","optionB":"Not Sandwich","emojiA":"🥪","emojiB":"🌭","n":4,"es":"¿Un hot dog es un sándwich?"},{"id":"milk-first","question":"Milk or cereal first?","optionA":"Milk First","optionB":"Cereal First","emojiA":"🥛","emojiB":"🥣","n":5,"es":"¿Primero la leche o el cereal?"},{"id":"morning-night","question":"Morning person or night owl?","optionA":"Morning","optionB":"Night","emojiA":"🌅","emojiB":"🦉","n":6,"es":"¿Madrugador o nocturno?"},{"id":"tabs-spaces","question":"Tabs or spaces?","optionA":"Tabs","optionB":"Spaces","emojiA":"📑","emojiB":"🌌","n":7,"es":"¿Tabulador o espacios?"},{"id":"mountains-beach","question":"Mountains or beach?","optionA":"Mountains","optionB":"Beach","emojiA":"⛰️","emojiB":"🏖️","n":8,"es":"¿Montaña o playa?"},{"id":"coffee-tea","question":"Coffee or tea?","optionA":"Coffee","optionB":"Tea","emojiA":"☕","emojiB":"🍵","n":9,"es":"¿Café o té?"},{"id":"toilet-paper","question":"Toilet paper: over or under?","optionA":"Over","optionB":"Under","emojiA":"⬆️","emojiB":"⬇️","n":10,"es":"Papel higiénico: ¿por arriba o por abajo?"},{"id":"sweet-salty","question":"Sweet or salty snacks?","optionA":"Sweet","optionB":"Salty","emojiA":"🍬","emojiB":"🥨","n":11,"es":"¿Snacks dulces o salados?"},{"id":"summer-winter","question":"Summer or winter?","optionA":"Summer","optionB":"Winter","emojiA":"☀️","emojiB":"❄️","n":12,"es":"¿Verano o invierno?"},{"id":"ketchup-fridge","question":"Ketchup in the fridge?","optionA":"Fridge","optionB":"Pantry","emojiA":"🧊","emojiB":"🍅","n":13,"es":"¿El kétchup va en la nevera?"},{"id":"gif-pronounce","question":"GIF: hard G or soft G?","optionA":"Hard G","optionB":"Soft G","emojiA":"🦍","emojiB":"🦒","n":14,"es":"GIF: ¿G fuerte o suave?"},{"id":"pancakes-waffles","question":"Pancakes or waffles?","optionA":"Pancakes","optionB":"Waffles","emojiA":"🥞","emojiB":"🧇","n":15,"es":"¿Panqueques o waffles?"},{"id":"books-movies","question":"The book or the movie?","optionA":"Book","optionB":"Movie","emojiA":"📖","emojiB":"🎬","n":16,"es":"¿El libro o la película?"},{"id":"shower-bath","question":"Shower or bath?","optionA":"Shower","optionB":"Bath","emojiA":"🚿","emojiB":"🛁","n":17,"es":"¿Ducha o bañera?"},{"id":"dark-light","question":"Dark mode or light mode?","optionA":"Dark Mode","optionB":"Light Mode","emojiA":"🌙","emojiB":"💡","n":18,"es":"¿Modo oscuro o claro?"},{"id":"chocolate-vanilla","question":"Chocolate or vanilla?","optionA":"Chocolate","optionB":"Vanilla","emojiA":"🍫","emojiB":"🍦","n":19,"es":"¿Chocolate o vainilla?"},{"id":"pirates-ninjas","question":"Pirates or ninjas?","optionA":"Pirates","optionB":"Ninjas","emojiA":"🏴‍☠️","emojiB":"🗡️","n":20,"es":"¿Piratas o ninjas?"},{"id":"crunchy-smooth","question":"Crunchy or smooth peanut butter?","optionA":"Crunchy","optionB":"Smooth","emojiA":"🥜","emojiB":"🧈","n":21,"es":"¿Mantequilla de maní con trozos o cremosa?"},{"id":"invisible-fly","question":"Invisibility or flight?","optionA":"Invisibility","optionB":"Flight","emojiA":"👻","emojiB":"🕊️","n":22,"es":"¿Invisibilidad o volar?"},{"id":"socks-bed","question":"Socks in bed?","optionA":"Socks On","optionB":"Socks Off","emojiA":"🧦","emojiB":"🦶","n":23,"es":"¿Dormir con medias?"},{"id":"past-future","question":"Visit the past or the future?","optionA":"Past","optionB":"Future","emojiA":"🏛️","emojiB":"🚀","n":24,"es":"¿Visitar el pasado o el futuro?"},{"id":"fries-dip","question":"Fries: ketchup or mayo?","optionA":"Ketchup","optionB":"Mayo","emojiA":"🍅","emojiB":"🥚","n":25,"es":"Papas fritas: ¿kétchup o mayonesa?"},{"id":"window-aisle","question":"Window seat or aisle seat?","optionA":"Window","optionB":"Aisle","emojiA":"🌤️","emojiB":"🚶","n":26,"es":"¿Ventana o pasillo?"},{"id":"dragons-unicorns","question":"Dragons or unicorns?","optionA":"Dragons","optionB":"Unicorns","emojiA":"🐉","emojiB":"🦄","n":27,"es":"¿Dragones o unicornios?"},{"id":"call-text","question":"Phone call or text message?","optionA":"Call","optionB":"Text","emojiA":"📞","emojiB":"💬","n":28,"es":"¿Llamada o mensaje?"},{"id":"crust","question":"Pizza crust: eat it or leave it?","optionA":"Eat It","optionB":"Leave It","emojiA":"🍕","emojiB":"🍽️","n":29,"es":"Borde de pizza: ¿se come o se deja?"},{"id":"ocean-space","question":"Explore the ocean or space?","optionA":"Ocean","optionB":"Space","emojiA":"🌊","emojiB":"🪐","n":30,"es":"¿Explorar el océano o el espacio?"},{"id":"snooze","question":"The alarm rings. Snooze?","optionA":"Snooze","optionB":"Get Up","emojiA":"😴","emojiB":"⏰","n":31,"es":"Suena la alarma: ¿la pospones?"},{"id":"robots-aliens","question":"Robots or aliens?","optionA":"Robots","optionB":"Aliens","emojiA":"🤖","emojiB":"👽","n":32,"es":"¿Robots o extraterrestres?"},{"id":"toast-cut","question":"Cut toast: triangles or squares?","optionA":"Triangles","optionB":"Squares","emojiA":"🔺","emojiB":"🟥","n":33,"es":"Tostada: ¿en triángulos o cuadrados?"},{"id":"city-country","question":"City life or country life?","optionA":"City","optionB":"Country","emojiA":"🏙️","emojiB":"🌾","n":34,"es":"¿Ciudad o campo?"},{"id":"spoilers","question":"Spoilers: bring them or avoid them?","optionA":"Spoil Me","optionB":"No Spoilers","emojiA":"👀","emojiB":"🙈","n":35,"es":"¿Spoilers sí o no?"},{"id":"rain-snow","question":"Rainy day or snowy day?","optionA":"Rain","optionB":"Snow","emojiA":"🌧️","emojiB":"⛄","n":36,"es":"¿Día de lluvia o de nieve?"},{"id":"burger-taco","question":"Burgers or tacos?","optionA":"Burgers","optionB":"Tacos","emojiA":"🍔","emojiB":"🌮","n":37,"es":"¿Hamburguesas o tacos?"},{"id":"wizard-knight","question":"Wizard or knight?","optionA":"Wizard","optionB":"Knight","emojiA":"🧙","emojiB":"🛡️","n":38,"es":"¿Mago o caballero?"},{"id":"ice-cream-cone","question":"Ice cream: cone or cup?","optionA":"Cone","optionB":"Cup","emojiA":"🍦","emojiB":"🍨","n":39,"es":"Helado: ¿cono o vaso?"},{"id":"subtitles","question":"Subtitles on or off?","optionA":"Subtitles On","optionB":"Subtitles Off","emojiA":"🔤","emojiB":"🔇","n":40,"es":"¿Subtítulos sí o no?"},{"id":"fight-duck","question":"One horse-sized duck or 100 duck-sized horses?","optionA":"Giant Duck","optionB":"Tiny Horses","emojiA":"🦆","emojiB":"🐴","n":41,"es":"¿Un pato gigante o 100 caballos diminutos?"},{"id":"sunrise-sunset","question":"Sunrise or sunset?","optionA":"Sunrise","optionB":"Sunset","emojiA":"🌄","emojiB":"🌇","n":42,"es":"¿Amanecer o atardecer?"},{"id":"pen-pencil","question":"Pen or pencil?","optionA":"Pen","optionB":"Pencil","emojiA":"🖊️","emojiB":"✏️","n":43,"es":"¿Bolígrafo o lápiz?"},{"id":"zombie-vampire","question":"Zombies or vampires?","optionA":"Zombies","optionB":"Vampires","emojiA":"🧟","emojiB":"🧛","n":44,"es":"¿Zombis o vampiros?"},{"id":"avocado","question":"Avocado: yes or no?","optionA":"Avocado Yes","optionB":"Avocado No","emojiA":"🥑","emojiB":"🚫","n":45,"es":"¿Aguacate sí o no?"},{"id":"stairs-elevator","question":"Stairs or elevator?","optionA":"Stairs","optionB":"Elevator","emojiA":"👟","emojiB":"🔼","n":46,"es":"¿Escaleras o ascensor?"},{"id":"sing-dance","question":"Sing in the shower or dance in the kitchen?","optionA":"Singers","optionB":"Dancers","emojiA":"🎤","emojiB":"💃","n":47,"es":"¿Cantar en la ducha o bailar en la cocina?"},{"id":"early-late","question":"Arrive early or fashionably late?","optionA":"Early","optionB":"Late","emojiA":"🐓","emojiB":"🐢","n":48,"es":"¿Llegar temprano o tarde?"},{"id":"popcorn","question":"Popcorn: butter or caramel?","optionA":"Butter","optionB":"Caramel","emojiA":"🍿","emojiB":"🍮","n":49,"es":"Palomitas: ¿mantequilla o caramelo?"},{"id":"penguins-otters","question":"Penguins or otters?","optionA":"Penguins","optionB":"Otters","emojiA":"🐧","emojiB":"🦦","n":50,"es":"¿Pingüinos o nutrias?"},{"id":"teleport-time","question":"Teleport or pause time?","optionA":"Teleport","optionB":"Pause Time","emojiA":"✨","emojiB":"⏸️","n":51,"es":"¿Teletransporte o pausar el tiempo?"},{"id":"soup-salad","question":"Soup or salad?","optionA":"Soup","optionB":"Salad","emojiA":"🍲","emojiB":"🥗","n":52,"es":"¿Sopa o ensalada?"},{"id":"camping-hotel","question":"Camping or hotel?","optionA":"Camping","optionB":"Hotel","emojiA":"🏕️","emojiB":"🏨","n":53,"es":"¿Camping u hotel?"},{"id":"puzzle-board","question":"Puzzles or board games?","optionA":"Puzzles","optionB":"Board Games","emojiA":"🧩","emojiB":"🎲","n":54,"es":"¿Rompecabezas o juegos de mesa?"},{"id":"mint-choc","question":"Mint chocolate: treat or toothpaste?","optionA":"Treat","optionB":"Toothpaste","emojiA":"🌿","emojiB":"🦷","n":55,"es":"Menta con chocolate: ¿postre o pasta dental?"},{"id":"map-wander","question":"Follow the map or just wander?","optionA":"Map","optionB":"Wander","emojiA":"🗺️","emojiB":"🧭","n":56,"es":"¿Seguir el mapa o deambular?"},{"id":"donut-cake","question":"Donuts or cake?","optionA":"Donuts","optionB":"Cake","emojiA":"🍩","emojiB":"🍰","n":57,"es":"¿Donas o pastel?"},{"id":"inbox-zero","question":"Unread notifications: clear them or ignore them?","optionA":"Clear Them","optionB":"Ignore Them","emojiA":"🧹","emojiB":"📬","n":58,"es":"Notificaciones: ¿borrarlas o ignorarlas?"},{"id":"sushi-ramen","question":"Sushi or ramen?","optionA":"Sushi","optionB":"Ramen","emojiA":"🍣","emojiB":"🍜","n":59,"es":"¿Sushi o ramen?"},{"id":"kraken-whale","question":"Meet a kraken or a giant whale?","optionA":"Kraken","optionB":"Whale","emojiA":"🐙","emojiB":"🐋","n":60,"es":"¿Conocer un kraken o una ballena gigante?"},{"id":"lemonade-tea","question":"Lemonade or iced tea?","optionA":"Lemonade","optionB":"Iced Tea","emojiA":"🍋","emojiB":"🍹","n":61,"es":"¿Limonada o té helado?"},{"id":"apple-banana","question":"Apples or bananas?","optionA":"Apples","optionB":"Bananas","emojiA":"🍎","emojiB":"🍌","n":62,"es":"¿Manzanas o plátanos?"},{"id":"pasta-rice","question":"Pasta or rice?","optionA":"Pasta","optionB":"Rice","emojiA":"🍝","emojiB":"🍚","n":63,"es":"¿Pasta o arroz?"},{"id":"cookies","question":"Cookies: soft or crunchy?","optionA":"Soft","optionB":"Crunchy","emojiA":"🍪","emojiB":"🥠","n":64,"es":"Galletas: ¿blandas o crujientes?"},{"id":"breakfast-dinner","question":"Breakfast for dinner?","optionA":"Yes Please","optionB":"No Way","emojiA":"🍳","emojiB":"🙅","n":65,"es":"¿Desayuno a la hora de cenar?"},{"id":"spicy-mild","question":"Spicy or mild?","optionA":"Spicy","optionB":"Mild","emojiA":"🌶️","emojiB":"🥛","n":66,"es":"¿Picante o suave?"},{"id":"extra-cheese","question":"Extra cheese on everything?","optionA":"Always Cheese","optionB":"Cheese Limits","emojiA":"🧀","emojiB":"✋","n":67,"es":"¿Queso extra en todo?"},{"id":"guitar-drums","question":"Guitar or drums?","optionA":"Guitar","optionB":"Drums","emojiA":"🎸","emojiB":"🥁","n":68,"es":"¿Guitarra o batería?"},{"id":"paint-sculpt","question":"Painting or sculpture?","optionA":"Painting","optionB":"Sculpture","emojiA":"🎨","emojiB":"🗿","n":69,"es":"¿Pintura o escultura?"},{"id":"vinyl-streaming","question":"Vinyl or streaming?","optionA":"Vinyl","optionB":"Streaming","emojiA":"💿","emojiB":"📱","n":70,"es":"¿Vinilo o streaming?"},{"id":"comedy-horror","question":"Comedy night or horror night?","optionA":"Comedy","optionB":"Horror","emojiA":"😂","emojiB":"😱","n":71,"es":"¿Noche de comedia o de terror?"},{"id":"scifi-fantasy","question":"Sci-fi or fantasy?","optionA":"Sci-Fi","optionB":"Fantasy","emojiA":"🛸","emojiB":"🏰","n":72,"es":"¿Ciencia ficción o fantasía?"},{"id":"hero-villain","question":"Play the hero or the villain?","optionA":"Hero","optionB":"Villain","emojiA":"🦸","emojiB":"🦹","n":73,"es":"¿Héroe o villano?"},{"id":"console-pc","question":"Console or PC?","optionA":"Console","optionB":"PC","emojiA":"🎮","emojiB":"🖥️","n":74,"es":"¿Consola o PC?"},{"id":"invert-y","question":"Invert the Y axis?","optionA":"Inverted","optionB":"Normal","emojiA":"🙃","emojiB":"🙂","n":75,"es":"¿Invertir el eje Y?"},{"id":"explore-rush","question":"Explore every corner or rush the story?","optionA":"Explorers","optionB":"Rushers","emojiA":"🔍","emojiB":"🏃","n":76,"es":"¿Explorar todo o avanzar la historia?"},{"id":"headphones-speakers","question":"Headphones or speakers?","optionA":"Headphones","optionB":"Speakers","emojiA":"🎧","emojiB":"🔊","n":77,"es":"¿Audífonos o parlantes?"},{"id":"sneakers-boots","question":"Sneakers or boots?","optionA":"Sneakers","optionB":"Boots","emojiA":"👟","emojiB":"🥾","n":78,"es":"¿Zapatillas o botas?"},{"id":"hoodie-sweater","question":"Hoodie or sweater?","optionA":"Hoodie","optionB":"Sweater","emojiA":"🧥","emojiB":"🧶","n":79,"es":"¿Sudadera o suéter?"},{"id":"shades-cap","question":"Sunglasses or a cap?","optionA":"Sunglasses","optionB":"Cap","emojiA":"🕶️","emojiB":"🧢","n":80,"es":"¿Lentes de sol o gorra?"},{"id":"bike-skate","question":"Bike or skateboard?","optionA":"Bike","optionB":"Skateboard","emojiA":"🚲","emojiB":"🛹","n":81,"es":"¿Bicicleta o patineta?"},{"id":"train-plane","question":"Travel by train or by plane?","optionA":"Train","optionB":"Plane","emojiA":"🚆","emojiB":"✈️","n":82,"es":"¿Tren o avión?"},{"id":"driver-passenger","question":"Road trip: driver or passenger?","optionA":"Driver","optionB":"Passenger","emojiA":"🚗","emojiB":"🎶","n":83,"es":"Viaje en auto: ¿conductor o pasajero?"},{"id":"forest-desert","question":"Forest or desert?","optionA":"Forest","optionB":"Desert","emojiA":"🌲","emojiB":"🏜️","n":84,"es":"¿Bosque o desierto?"},{"id":"stars-clouds","question":"Stargazing or cloud watching?","optionA":"Stars","optionB":"Clouds","emojiA":"🌟","emojiB":"☁️","n":85,"es":"¿Mirar estrellas o nubes?"},{"id":"spring-autumn","question":"Spring or autumn?","optionA":"Spring","optionB":"Autumn","emojiA":"🌸","emojiB":"🍂","n":86,"es":"¿Primavera u otoño?"},{"id":"lions-sharks","question":"Lions or sharks?","optionA":"Lions","optionB":"Sharks","emojiA":"🦁","emojiB":"🦈","n":87,"es":"¿Leones o tiburones?"},{"id":"owls-foxes","question":"Owls or foxes?","optionA":"Owls","optionB":"Foxes","emojiA":"🦉","emojiB":"🦊","n":88,"es":"¿Búhos o zorros?"},{"id":"frogs-turtles","question":"Frogs or turtles?","optionA":"Frogs","optionB":"Turtles","emojiA":"🐸","emojiB":"🐢","n":89,"es":"¿Ranas o tortugas?"},{"id":"dinos-elephants","question":"Ride a dinosaur or an elephant?","optionA":"Dinosaur","optionB":"Elephant","emojiA":"🦖","emojiB":"🐘","n":90,"es":"¿Montar un dinosaurio o un elefante?"},{"id":"mermaids-fairies","question":"Mermaids or fairies?","optionA":"Mermaids","optionB":"Fairies","emojiA":"🧜","emojiB":"🧚","n":91,"es":"¿Sirenas o hadas?"},{"id":"ghosts-real","question":"Are ghosts real?","optionA":"Believers","optionB":"Skeptics","emojiA":"👻","emojiB":"🔬","n":92,"es":"¿Existen los fantasmas?"},{"id":"money-time","question":"Unlimited money or unlimited time?","optionA":"Money","optionB":"Time","emojiA":"💰","emojiB":"⏳","n":93,"es":"¿Dinero o tiempo ilimitado?"},{"id":"minds-animals","question":"Read minds or talk to animals?","optionA":"Read Minds","optionB":"Talk to Animals","emojiA":"🧠","emojiB":"🐾","n":94,"es":"¿Leer mentes o hablar con animales?"},{"id":"strength-speed","question":"Super strength or super speed?","optionA":"Strength","optionB":"Speed","emojiA":"💪","emojiB":"⚡","n":95,"es":"¿Superfuerza o supervelocidad?"},{"id":"plan-improvise","question":"Plan it all or improvise?","optionA":"Planners","optionB":"Improvisers","emojiA":"📋","emojiB":"🎭","n":96,"es":"¿Planificar o improvisar?"},{"id":"tidy-chaos","question":"Tidy desk or creative chaos?","optionA":"Tidy","optionB":"Chaos","emojiA":"🧼","emojiB":"🌪️","n":97,"es":"¿Escritorio ordenado o caos creativo?"},{"id":"online-store","question":"Shop online or in person?","optionA":"Online","optionB":"In Person","emojiA":"🛒","emojiB":"🏬","n":98,"es":"¿Comprar en línea o en tienda?"},{"id":"handwritten-typed","question":"Handwritten or typed notes?","optionA":"Handwritten","optionB":"Typed","emojiA":"✍️","emojiB":"⌨️","n":99,"es":"¿Apuntes a mano o en teclado?"},{"id":"give-receive","question":"Giving gifts or getting gifts?","optionA":"Giving","optionB":"Getting","emojiA":"🎁","emojiB":"🙌","n":100,"es":"¿Dar o recibir regalos?"}]) {
+    const figure = document.createElement('figure');
+    const caption = document.createElement('figcaption');
+    const title = document.createElement('strong');
+    title.textContent = item.n + '. ' + item.es;
+    const original = document.createElement('small');
+    original.textContent = item.question;
+    caption.append(title, original);
+    figure.append(posterArt(item), caption);
+    document.getElementById('grid').append(figure);
+  }</script></html>

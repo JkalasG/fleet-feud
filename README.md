@@ -1,72 +1,226 @@
-# Fleet Feud
+<p align="center">
+  <a href="https://youtu.be/hI7N2qQuqZk"><img src="docs/readme/banner.jpg" alt="Fleet Feud: pick a side, sink the other. Click to watch the video" width="100%"></a>
+</p>
 
-**Pick a side. Sink the other.**
+<h3 align="center">Your community's silliest argument, settled with cannons.</h3>
 
-Fleet Feud is a daily game for Reddit. Every day the community gets a light, silly question
-("Pineapple on pizza?"). Each redditor picks a side and becomes a ship in that fleet. The two
-fleets fight over the sea until midnight UTC, and the side that sinks the larger share of the
-enemy fleet wins.
+<p align="center">
+  <a href="https://youtu.be/hI7N2qQuqZk"><b>▶️ Watch the 1-minute video</b></a> ·
+  <a href="https://www.reddit.com/r/fleet_feud_dev"><b>⚓ Play it on Reddit</b></a> ·
+  <a href="https://developers.reddit.com/apps/fleet-feud"><b>App listing</b></a> ·
+  <a href="#-try-it-in-60-seconds"><b>60-second tour</b></a>
+</p>
 
-Built with [Devvit Web](https://developers.reddit.com/) for the Reddit Daily Games Hackathon 2026.
+---
 
-## How to play
+**Pineapple on pizza?** You could argue in the comments. Or you could load a cannon.
 
-1. **Pick a side.** Your ship joins that fleet. You can't switch today.
-2. **Shoot.** You get one shot every hour at the enemy sea. Tap a square, then press fire.
-3. **Sunk? Become a spy.** Every hour, scan an area of the enemy sea to reveal their ships to your team.
-4. **Spotted? Move.** If an enemy spy reveals you, you get a warning and can move your ship once a day.
-5. **Win.** The side with the highest percentage of the enemy fleet sunk at midnight UTC wins.
-   If one side sinks an enemy fleet of at least 10 ships completely, the battle ends at once.
+Fleet Feud turns one light question a day into a naval war inside Reddit. Pick your answer and you
+become a ship in that fleet. Your side shares one sea, the other side hides in theirs, and every
+shot counts until midnight UTC. Tomorrow there is a new question, a new map and a new grudge.
 
-### Rules worth knowing
+- 🎯 **One tap to join.** Pick a side and you are in the battle.
+- ⏱️ **Plays in short visits.** Fire your shots, leave, come back when more are loaded.
+- 🕵️ **Nobody sits out.** Sunk ships come back as spies.
+- ⚖️ **Underdogs can win.** The smaller fleet hits wider.
 
-- **Underdog bonus.** The side with fewer ships gets a larger shot area, so late joiners can still turn a battle around.
-- **Fog of war.** Enemy positions never leave the server. You only see what your team has hit or revealed.
-- **Progression.** You earn XP for playing, sinking ships, scanning, surviving, winning and daily streaks.
-  Ranks (Deckhand to Admiral) unlock new colors, sails, hulls and flags for your persistent ship.
-- **Community questions.** The best `A vs B` comment on today's post can become tomorrow's question.
-- **English and Spanish.** The interface is in English by default; switch with the `ES`/`EN` button.
+## ⚡ Try it in 60 seconds
 
-## Reddit features used
+No waiting for other players: open a post, tap **Pick a side**, then
+**Quick mode: 30 vs 30, no waiting**.
 
-- **Devvit Web** (Hono server + Vite client), with a lightweight splash screen in the feed and a full game in expanded mode.
-- **Redis** for battles, ships, shots, scans, cooldowns and leaderboards.
-- **Scheduler** for the daily cycle (00:00 UTC) and an hourly job that recalculates the underdog bonus.
-- **Posts and comments**: a new battle post every day, an automatic results comment, and a suggested comment to share your result.
-- **User flair**: your side (`▲` or `●`) shows next to your name.
-- **Moderator menu actions and forms**: create today's post, replace the question, rename a ship, ban or readmit a user, add questions to the rotation.
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/readme/quick-mode.jpg" alt="Quick mode battle on the lava map"></td>
+<td width="33%" align="center"><img src="docs/readme/hit.jpg" alt="Your ship was hit, move it"></td>
+<td width="33%" align="center"><img src="docs/readme/maps.jpg" alt="Map selector"></td>
+</tr>
+<tr>
+<td align="center"><b>Open fire</b><br>Unlimited shots against bot crews.</td>
+<td align="center"><b>Dodge</b><br>The ghosts shoot back. Move and they lose you.</td>
+<td align="center"><b>Explore</b><br>It starts among volcanoes. Every map is open.</td>
+</tr>
+</table>
 
-## Tech
+Quick mode gives no XP and never touches the daily battle. Tap **Normal** to join the real one.
+It also works on posts from past days.
 
-- TypeScript, Node 24, Hono, Vite
-- Three.js for the 3D sea (instanced meshes, no shadows, on-demand rendering) with an automatic 2D canvas fallback
-- Authoritative server: all rules (cooldowns, bonus, victory, XP) run on the server and are covered by unit tests
+## 🏴‍☠️ How to play
 
-## Development
+<table>
+<tr>
+<td width="260"><img src="docs/readme/feed.jpg" alt="Daily post in the feed" width="240"></td>
+<td>
+<h3>1. A question lands in your feed</h3>
+<p>Every day brings a new “A or B” question with its own artwork. The post already shows how both fleets are doing.</p>
+</td>
+</tr>
+<tr>
+<td><img src="docs/readme/pick-a-side.jpg" alt="Choosing a side" width="240"></td>
+<td>
+<h3>2. Pick your side</h3>
+<p>Your ship drops onto a random square of your team's sea. No switching until tomorrow, so choose with your heart.</p>
+</td>
+</tr>
+<tr>
+<td><img src="docs/readme/sunk.jpg" alt="Sinking an enemy ship" width="240"></td>
+<td>
+<h3>3. Aim, time it, FIRE</h3>
+<p>Tap an enemy square and press <b>Fire</b>. The thermometer on the left stops where it is, and that number is your damage, from 1 to 5. The 5 is the thinnest band.</p>
+<p>Ships have <b>15 HP</b>. You hold up to <b>3 shots</b> and a new one loads every <b>20 minutes</b>.</p>
+</td>
+</tr>
+<tr>
+<td><img src="docs/readme/move.jpg" alt="Moving your ship" width="240"></td>
+<td>
+<h3>4. Dodge</h3>
+<p>Once a day you can <b>move your ship</b>. Your damage stays, but everything the enemy knew about your old spot is now useless. If an enemy spy finds you, the game warns you.</p>
+</td>
+</tr>
+<tr>
+<td><img src="docs/readme/spy.jpg" alt="Scanning as a spy" width="240"></td>
+<td>
+<h3>5. Sunk? Haunt them</h3>
+<p>You come back as a <b>spy</b>. Once an hour, scan the enemy sea and light up their ships for your whole team. If one of your finds goes down, you get the credit.</p>
+</td>
+</tr>
+</table>
+
+### 🏆 Winning
+
+At midnight UTC, the side that sank the **larger percentage** of the enemy fleet wins. Percentages
+mean a small crew can beat a crowd.
+
+## 🔥 Come back tomorrow
+
+<table>
+<tr>
+<td width="33%" align="center"><img src="docs/readme/results.jpg" alt="Results card"></td>
+<td width="33%" align="center"><img src="docs/readme/leaderboard.jpg" alt="Leaderboard"></td>
+<td width="33%" align="center"><img src="docs/readme/shipyard.jpg" alt="Shipyard"></td>
+</tr>
+<tr>
+<td align="center"><b>Earn your rank</b><br>XP, promotions and streaks.</td>
+<td align="center"><b>Claim the glory</b><br>Gunners, spies and survivors. Who is today's Admiral?</td>
+<td align="center"><b>Build your ship</b><br>Name it, paint it, fly your flag.</td>
+</tr>
+</table>
+
+Every day in a row adds **20% more XP**, up to double. Your first hit already unlocks a new map.
+
+## 💬 Made for Reddit
+
+- **The community writes the game.** Comment `A vs B` on today's post. With 3 upvotes it can become tomorrow's question. There are also 100 built in.
+- **The comments are the war room.** Squares are named like chess (`F7`), so teams can call targets.
+- **Brag in public.** One tap posts your result, and each battle closes with a results comment.
+- **Wear your colors.** User flair shows your side (`▲` or `●`), and your Snoovatar appears on the leaderboard.
+- **Moderator tools** to create the day's post, replace a question, rename a ship, ban a player or add questions.
+
+## 📜 Full rules
+
+<details>
+<summary><b>Damage, shots and ships</b></summary>
+
+- The thermometer runs 1-2-3-4-5-4-3-2-1. Low bands are wide and the 5 is the narrowest.
+- You start with 3 shots. A new one charges every 20 minutes, and you can't store more than 3.
+- You can join at any time of the day.
+- You can move to any free square of your sea that has not been shot. Sunk ships can't move.
+- Each sea is 15×15 for up to 15 ships and grows with the fleet, up to 64×64.
+- Six computer-controlled ghost ships join each side every day and fire once an hour, so there is always something to shoot at.
+
+</details>
+
+<details>
+<summary><b>How the day is decided</b></summary>
+
+- The larger percentage of the enemy fleet sunk wins.
+- On a tie, the side that reached that percentage first wins.
+- If nobody sank anything, it is a draw.
+- Sinking all of an enemy fleet of 10 or more ships ends the battle at once.
+
+</details>
+
+<details>
+<summary><b>Underdog bonus</b></summary>
+
+The side with fewer ships covers more squares with each shot and each scan.
+
+| The bigger fleet has | Squares per shot | Squares per scan |
+|--|--|--|
+| less than 1.5 times your ships | 1 | 9 |
+| 1.5 times or more | 3 | 13 |
+| 2.5 times or more | 5 | 16 |
+| 4 times or more | 9 | 25 |
+| 7 times or more | 13 | 29 |
+
+</details>
+
+<details>
+<summary><b>XP, ranks and unlocks</b></summary>
+
+XP is awarded when the battle ends: playing (10), sinking a ship (50), a sinking from your scan
+(25), surviving (30) and winning (20). Streaks multiply it, up to double.
+
+| Rank | XP | Ship pieces | Map |
+|--|--|--|--|
+| 1 Deckhand | 0 | Blue, red | Map of the day |
+| 2 Sailor | 50 | Green, striped sail | Archipelago (also unlocked by your first hit) |
+| 3 Boatswain | 300 | Yellow, teal | Canyon |
+| 4 Captain | 600 | Purple, frigate hull | Atoll |
+| 5 Commodore | 1000 | Orange, skull flag | Shipwreck graveyard |
+| 6 Admiral | 1600 | Gold | Lava and ruins |
+
+</details>
+
+<details>
+<summary><b>Controls</b></summary>
+
+| Control | What it does |
+|--|--|
+| Tap a square | Aim a shot or a scan, or choose where to move |
+| `+` `−` and target | Zoom and recenter the sea |
+| `2D` / `3D` | Switch between the flat board and the 3D sea |
+| Map | Choose among your unlocked maps (3D) |
+| Lightning | Open Quick mode |
+| Trophy | Leaderboard |
+| `i` | In-game help |
+| `ES` / `EN` | Switch language (English by default) |
+
+</details>
+
+## 🛠️ Under the hood
+
+- Devvit Web: custom posts, scheduler and Redis
+- TypeScript, Node, Hono, Vite
+- [Three.js](https://threejs.org/) (MIT) for the 3D sea, with an automatic 2D canvas fallback
+- Icons from [Lucide](https://lucide.dev) (ISC)
+- Ships, maps and post illustrations are built in code, with no external models
+- Enemy ship positions stay on the server during the daily battle
+
+**Install it on your subreddit:** installing the app creates the first battle post, and a new one
+is published every day.
+
+<details>
+<summary><b>Development</b></summary>
 
 ```bash
 npm install
 npm run dev          # playtest on Reddit (devvit playtest)
 npm run test:types   # type check
 npm run lint
-npm run test:unit    # rules, daily cycle, moderation, a full simulated day
+npm run test:unit
 ```
 
-### Local preview (no Reddit needed)
+Local preview with a simulated server, no Reddit needed:
 
 ```bash
 npx vite --config preview/vite.config.js
 # then open http://localhost:5199/preview/index.html?mode=3d&view=enemy&lang=en
 ```
 
-`mode` is `2d` or `3d`, `view` is `enemy`, `mine` or `poll`, and `lang` is `en` or `es`.
-The preview uses a simulated server, so the numbers on screen are fixed.
+</details>
 
-### Testing mode
-
-While testing, `TEST_MODE` in `src/server/core/devvit.ts` removes the hourly shot and spy limits,
-removes the daily move limit, and adds ghost ships (fake players) to each new battle. A moderator menu item,
-**Add ghost ships (testing)**, adds them to the open battle. **Set `TEST_MODE` to `false` before publishing.**
+*Screenshots were taken in the local preview, with sample names and scores.*
 
 ## License
 

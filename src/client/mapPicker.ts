@@ -1,7 +1,9 @@
 // Selector de mapa: ventana con los diseños de fondo del mar 3D (el de lava es el principal).
-import { el } from './dom.ts';
+import { RANKS } from '../shared/progression.ts';
+import { el, toast } from './dom.ts';
 import { tr } from './i18n.ts';
-import { icon, type IconName } from './icons.ts';
+import { icon, labeled, type IconName } from './icons.ts';
+import { MAP_LEVEL } from './maps.ts';
 import { SCENE_THEMES, type SceneTheme } from './seaView.ts';
 
 type MapInfo = {
@@ -45,15 +47,45 @@ const MAPS: Record<SceneTheme, MapInfo> = {
   },
 };
 
-export const showMapPicker = (current: SceneTheme, onPick: (theme: SceneTheme) => void): void => {
+export const mapName = (theme: SceneTheme): string => MAPS[theme].name();
+
+/** Qué hay que hacer para abrir un mapa bloqueado. */
+const requirement = (theme: SceneTheme): string => {
+  if (theme === 'archipelago') return tr('Land your first hit to unlock', 'Acierta tu primer disparo para abrirlo');
+  const level = MAP_LEVEL[theme];
+  const xp = RANKS[level - 1]?.minXp ?? 0;
+  return tr(`Unlocks at Rank ${level} (${xp} XP)`, `Se desbloquea en el rango ${level} (${xp} XP)`);
+};
+
+type PickerOptions = {
+  current: SceneTheme;
+  /** Mapa del día, siempre disponible; null en el modo rápido. */
+  today: SceneTheme | null;
+  isUnlocked: (theme: SceneTheme) => boolean;
+  onPick: (theme: SceneTheme) => void;
+};
+
+export const showMapPicker = ({ current, today, isUnlocked, onPick }: PickerOptions): void => {
   const close = el('button', 'secondary', tr('Close', 'Cerrar'));
   const overlay = el('div', 'modal');
   const options = SCENE_THEMES.map((theme) => {
     const info = MAPS[theme];
-    const swatch = el('span', 'map-swatch', icon(info.symbol));
+    const open = theme === today || isUnlocked(theme);
+    const swatch = el('span', 'map-swatch', icon(open ? info.symbol : 'lock'));
     swatch.style.background = `linear-gradient(135deg, ${info.colors[0]}, ${info.colors[1]})`;
-    const button = el('button', theme === current ? 'map-option on' : 'map-option', swatch, el('strong', '', info.name()), el('small', '', info.hint()));
+    const name = theme === today ? `${info.name()} · ${tr('today', 'hoy')}` : info.name();
+    const button = el(
+      'button',
+      `map-option${theme === current ? ' on' : ''}${open ? '' : ' locked'}`,
+      swatch,
+      el('strong', '', name),
+      el('small', '', open ? info.hint() : labeled('lock', requirement(theme)))
+    );
     button.addEventListener('click', () => {
+      if (!open) {
+        toast(requirement(theme), 'lock');
+        return;
+      }
       onPick(theme);
       overlay.remove();
     });

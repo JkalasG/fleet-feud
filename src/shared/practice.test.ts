@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  AIMED_DAMAGE,
   createPractice,
   ghostTurn,
   layoutSignature,
@@ -10,6 +11,7 @@ import {
   playerScan,
   playerShoot,
   PracticeRuleError,
+  SHOOTERS_PER_TURN,
   TEAM_SIZE,
 } from './practice.ts';
 
@@ -21,7 +23,7 @@ const lcg = (seed: number) => {
   };
 };
 
-test('cada equipo tiene 5 casillas distintas', () => {
+test('cada equipo tiene 30 casillas distintas', () => {
   const layout = newLayout(lcg(1), null);
   assert.equal(new Set(layout.mine.map((c) => `${c.x},${c.y}`)).size, TEAM_SIZE);
   assert.equal(new Set(layout.enemy.map((c) => `${c.x},${c.y}`)).size, TEAM_SIZE);
@@ -89,11 +91,55 @@ test('hundir toda la flota enemiga es victoria y hundir la tuya, derrota', () =>
   for (const ship of layout.enemy) for (let n = 0; n < 3; n += 1) playerShoot(win, ship, 5);
   assert.equal(outcomeOf(win), 'A');
   // Mis barcos en la primera columna y con 1 de vida: con `random() = 0` cada enemigo dispara a la primera
-  // casilla sin disparar (columna a columna, de arriba abajo) con daño 1, así que los cinco caen en un turno.
-  const lose = createPractice({ ...layout, mine: [0, 1, 2, 3, 4].map((y) => ({ x: 0, y })) }, 'Me');
+  // casilla sin disparar (columna a columna, de arriba abajo) con daño 1, así que los tres caen en un turno.
+  const lose = createPractice({ ...layout, mine: [0, 1, 2].map((y) => ({ x: 0, y })) }, 'Me');
   for (const ship of lose.mine) ship.hp = 1;
   ghostTurn(lose, () => 0);
   assert.equal(outcomeOf(lose), 'B');
+});
+
+test('en un turno solo contestan unos pocos fantasmas por bando, y cada barco tiene su nombre', () => {
+  const p = createPractice(newLayout(lcg(7), null), 'Me');
+  assert.equal(new Set(p.mine.map((ship) => ship.name)).size, TEAM_SIZE);
+  assert.equal(new Set(p.enemies.map((ship) => ship.name)).size, TEAM_SIZE);
+  const made = ghostTurn(p, lcg(3));
+  assert.equal(made.filter((shot) => shot.by === 'ally').length, SHOOTERS_PER_TURN);
+  assert.equal(made.filter((shot) => shot.by === 'enemy').length, SHOOTERS_PER_TURN);
+});
+
+/** Turnos (de los 18 primeros) en los que alcanzan tu barco; `move` decide si te apartas tras cada impacto. */
+const hitTurns = (move: boolean): number[] => {
+  const random = lcg(11);
+  const p = createPractice(newLayout(random, null), 'Me');
+  const me = p.mine[0];
+  assert.ok(me);
+  const turns: number[] = [];
+  for (let turn = 1; turn <= 18; turn += 1) {
+    const before = me.hp;
+    ghostTurn(p, random);
+    if (me.hp === before) continue;
+    assert.equal(before - me.hp, AIMED_DAMAGE);
+    turns.push(turn);
+    if (!move) continue;
+    for (let x = 0; x < p.size && p.underFire; x += 1) {
+      for (let y = 0; y < p.size && p.underFire; y += 1) {
+        try {
+          playerMove(p, { x, y });
+        } catch {
+          // Casilla ocupada o ya disparada: se prueba la siguiente.
+        }
+      }
+    }
+  }
+  return turns;
+};
+
+test('sin moverte te alcanzan tras tus jugadas 1 y 3, y después desde la 10', () => {
+  assert.deepEqual(hitTurns(false), [1, 3, 10, 14, 18]);
+});
+
+test('si te mueves tras el primer impacto no te vuelven a dar hasta la jugada 10', () => {
+  assert.deepEqual(hitTurns(true), [1, 10, 14, 18]);
 });
 
 test('el escaneo solo funciona hundido y revela fantasmas vivos de la zona', () => {
@@ -112,8 +158,9 @@ test('los fantasmas enemigos rematan primero a tus barcos tocados', () => {
   assert.ok(ally);
   ally.hp = 8;
   p.shotsAtMine.push({ x: 1, y: 0, result: 'hit', by: 'enemy', shipName: ally.name, damage: 7, hp: 8 });
-  // random() = 0.5 → daño 5: el primer disparo lo deja en 3 y el segundo lo hunde.
-  const made = ghostTurn(p, () => 0.5).filter((shot) => shot.by === 'enemy');
+  // random() = 0.5 → daño 5: el primer disparo lo deja en 3 y el segundo lo hunde. El primer turno además apunta
+  // a tu barco, así que ese disparo se aparta.
+  const made = ghostTurn(p, () => 0.5).filter((shot) => shot.by === 'enemy' && !(shot.x === 0 && shot.y === 0));
   assert.deepEqual(made.slice(0, 2).map((shot) => [shot.x, shot.y]), [[1, 0], [1, 0]]);
   assert.deepEqual(made.slice(0, 2).map((shot) => shot.hp), [3, 0]);
   assert.equal(ally.alive, false);

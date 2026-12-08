@@ -21,8 +21,8 @@ test('días seguidos no repiten pregunta', () => {
 
 test('rota por toda la lista', () => {
   const seen = new Set<string>();
-  for (let d = 1; d <= POLLS.length; d++) {
-    const day = `2026-12-${String(d).padStart(2, '0')}`;
+  for (let d = 0; d < POLLS.length; d++) {
+    const day = new Date(Date.UTC(2026, 11, 1 + d)).toISOString().slice(0, 10);
     seen.add(pollForDay(day).id);
   }
   assert.equal(seen.size, POLLS.length);

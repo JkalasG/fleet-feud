@@ -114,6 +114,8 @@ export type GameState = {
   /** Tu mar: los disparos que has recibido. */
   mine: { shots: ShotView[]; allies: AllyView[] } | null;
   result: PlayerResult | null;
+  /** Si esta batalla ya cerró, el post de la que está abierta hoy. */
+  todayPostId?: string;
 };
 
 export type LeaderRow = {
@@ -158,6 +160,9 @@ export type ApiError = {
   nextActionAt?: number;
 };
 
+/** Disparo enemigo sobre tu mar tras tu jugada, para animarlo (solo en el modo rápido). */
+export type IncomingShot = Cell & { result: 'water' | 'hit'; damage?: number; hp?: number; onYou: boolean };
+
 export type StateResponse = { type: 'state'; state: GameState | null };
 export type JoinResponse = { type: 'join'; alreadyJoined: boolean; state: GameState };
 
@@ -171,10 +176,12 @@ export type ShootResponse = {
   /** Si este disparo ganó la batalla, el ganador. */
   battleOver: Outcome | null;
   state: GameState;
+  incoming?: IncomingShot[];
 };
 
 export type SpyResponse = {
   type: 'spy';
+  incoming?: IncomingShot[];
   scanned: number;
   spotted: { username: string; shipName: string; x: number; y: number; at: number }[];
   nextActionAt: number;
